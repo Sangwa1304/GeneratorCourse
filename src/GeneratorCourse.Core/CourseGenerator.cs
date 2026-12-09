@@ -13,6 +13,7 @@ public sealed class CourseGenerator(ToolBazClient tool,CourseRepository repo,Pro
   state.Status="Generating";await repo.SaveStateAsync(state,ct);
   foreach(var chapter in state.Chapters.OrderBy(c=>c.Number)) {
    if(chapter.Number<state.CurrentChapter)continue;
+   if(repo.IsChapterComplete(id,chapter.Number)){state.CurrentChapter=chapter.Number+1;state.NextSegment=1;await repo.SaveStateAsync(state,ct);continue;}
    var previous=repo.LoadSegments(id,chapter.Number);var dir=repo.SegmentDir(id,chapter.Number);
    var segment=Directory.Exists(dir)?Directory.GetFiles(dir,"*.md").Length+1:1;
    if(chapter.Number==state.CurrentChapter)segment=Math.Max(segment,state.NextSegment);
@@ -25,7 +26,7 @@ public sealed class CourseGenerator(ToolBazClient tool,CourseRepository repo,Pro
     var response=parser.Parse(await tool.GenerateAsync(prompt,ct));
     if(response.Chapter!=chapter.Number||response.Segment!=segment)throw new InvalidDataException($"Expected chapter/segment {chapter.Number}/{segment}, received {response.Chapter}/{response.Segment}.");
     if(response.Status=="PLAN_READY")throw new InvalidDataException("Unexpected PLAN_READY.");
-    await repo.SaveSegmentAsync(id,chapter.Number,segment,response.Content,ct);
+    await repo.SaveSegmentAsync(id,chapter.Number,segment,response.Content,response.Status=="CHAPTER_COMPLETE",ct);
     previous=string.IsNullOrEmpty(previous)?response.Content:previous+Environment.NewLine+Environment.NewLine+response.Content;
     complete=response.Status=="CHAPTER_COMPLETE";segment++;state.CurrentChapter=chapter.Number;state.NextSegment=segment;await repo.SaveStateAsync(state,ct);
    }
