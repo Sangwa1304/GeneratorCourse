@@ -35,7 +35,7 @@ public sealed class ToolBazContentProvider(
         }
     }
 
-    public async Task<ContentGenerationResult> CreatePlanAsync(
+    public async Task<ContentGenerationResult> GenerateAsync(
         string command,
         CancellationToken cancellationToken)
     {

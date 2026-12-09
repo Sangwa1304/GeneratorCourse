@@ -3,8 +3,7 @@ using Microsoft.Extensions.Configuration;
 namespace GeneratorCourse.Engine.Services;
 
 /// <summary>
-/// Routes requests to the configured cloud provider. The console key command can
-/// replace this with one session-only provider whose API key is never persisted.
+/// Routes content generation requests to the configured provider.
 /// </summary>
 public sealed class ContentProviderManager : IContentProvider, IAsyncDisposable
 {
@@ -29,10 +28,7 @@ public sealed class ContentProviderManager : IContentProvider, IAsyncDisposable
             _ownedProviders.Add(provider);
     }
 
-    /// <summary>
-    /// Selects exactly one cloud provider for this process lifetime.
-    /// The supplied API key is held only by the in-memory provider instance.
-    /// </summary>
+    /// <summary>Selects one provider for this process lifetime using a session-only API key.</summary>
     public void SetSessionApiKey(string providerName, string apiKey)
     {
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -43,10 +39,7 @@ public sealed class ContentProviderManager : IContentProvider, IAsyncDisposable
         _providers = [provider];
     }
 
-    /// <summary>
-    /// Reloads configuration sources (including manually edited JSON files)
-    /// and restores the configured providers, replacing any session-only key.
-    /// </summary>
+    /// <summary>Reloads provider settings and restores the configured provider list.</summary>
     public string ReloadConfiguredProviders()
     {
         if (_config is IConfigurationRoot configurationRoot)
@@ -185,13 +178,13 @@ public sealed class ContentProviderManager : IContentProvider, IAsyncDisposable
             "Fournisseur inconnu. Choisis Gemini, OpenAI, Free.ai ou ToolBaz.", nameof(providerName));
     }
 
-    public async Task<ContentGenerationResult> CreatePlanAsync(
+    public async Task<ContentGenerationResult> GenerateAsync(
         string command,
         CancellationToken cancellationToken)
     {
         if (_providers.Count == 0)
             throw new InvalidOperationException(
-                "Aucun fournisseur IA externe n'est configuré. Utilise key ou configure une clé API.");
+                "Aucun fournisseur IA n'est configuré. Configure une clé API ou active ToolBaz.");
 
         var failures = new List<string>();
 
@@ -199,7 +192,7 @@ public sealed class ContentProviderManager : IContentProvider, IAsyncDisposable
         {
             try
             { // Point d'arrêt : fournisseur sélectionné avant l'appel.
-                return await provider.CreatePlanAsync(command, cancellationToken);
+                return await provider.GenerateAsync(command, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -215,6 +208,4 @@ public sealed class ContentProviderManager : IContentProvider, IAsyncDisposable
         throw new InvalidOperationException(
             "Tous les fournisseurs IA configurés ont échoué : " + string.Join(" | ", failures));
     }
-
-
 }

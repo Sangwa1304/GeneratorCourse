@@ -5,7 +5,7 @@ namespace GeneratorCourse.Engine.Services;
 public interface IContentProvider
 {
     string Name { get; }
-    Task<ContentGenerationResult> CreatePlanAsync(
+    Task<ContentGenerationResult> GenerateAsync(
         string command,
         CancellationToken cancellationToken);
 
@@ -14,7 +14,7 @@ public interface IContentProvider
 public sealed record TokenUsage(int PromptTokens, int CompletionTokens, int TotalTokens);
 
 public sealed record ContentGenerationResult(
-    CourseGenerationResponse Plan,
+    CourseGenerationResponse Response,
     string Provider,
     string Model,
     TokenUsage? Usage);

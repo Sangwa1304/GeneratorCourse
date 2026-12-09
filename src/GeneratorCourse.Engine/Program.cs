@@ -33,7 +33,7 @@ internal static class Program
         var coursesRoot = Path.GetFullPath(config["Paths:Courses"] ?? "data/courses");
         Directory.CreateDirectory(coursesRoot);
 
-        Console.WriteLine("GeneratorCourse — moteur ToolBaz réutilisant l'infrastructure GeneratorCourse.");
+        Console.WriteLine("GeneratorCourse — moteur de génération de contenus.");
         Console.WriteLine("Commandes : exit (quitter).");
 
         while (true)
@@ -74,8 +74,8 @@ internal static class Program
 
         var context = await memory.BuildCompactContextAsync(subject, 4000, 8, ct);
         var planPrompt = CoursePromptBuilder.BuildPlanPrompt(subject, context);
-        var planResult = await llm.CreatePlanAsync(planPrompt, ct);
-        var plan = planResult.Plan;
+        var planResult = await llm.GenerateAsync(planPrompt, ct);
+        var plan = planResult.Response;
         if (plan.Status != "PLAN_READY")
             throw new InvalidOperationException($"Le fournisseur a retourné '{plan.Status}' au lieu de PLAN_READY.");
 
@@ -126,8 +126,8 @@ internal static class Program
                 var prompt = CoursePromptBuilder.BuildChapterPrompt(
                     subject, chapter.Number, chapter.Title, plan.Content, segment, accumulated.ToString(), chapterContext);
 
-                var result = await llm.CreatePlanAsync(prompt, ct);
-                var response = result.Plan;
+                var result = await llm.GenerateAsync(prompt, ct);
+                var response = result.Response;
 
                 if (response.Chapter != chapter.Number || response.Segment != segment)
                     throw new InvalidOperationException(

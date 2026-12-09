@@ -19,7 +19,7 @@ public sealed class OpenAiCompatibleContentProvider(
 {
     public string Name { get; } = name;
 
-    public async Task<ContentGenerationResult> CreatePlanAsync(
+    public async Task<ContentGenerationResult> GenerateAsync(
         string command,
         CancellationToken cancellationToken)
     {
