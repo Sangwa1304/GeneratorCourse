@@ -7,7 +7,7 @@ public sealed class CourseGenerator(ToolBazClient tool,CourseRepository repo,Pro
   var chapters=CoursePlanner.Extract(response.Content);var state=new CourseState{Id=id,Topic=topic,Title=response.Title,Chapters=chapters,Status="AwaitingPlanValidation"};
   await repo.SavePlanAsync(id,response.Content,ct);await repo.SaveStateAsync(state,ct);return id;
  }
- public async Task ValidatePlanAsync(string id,CancellationToken ct=default){var s=await repo.LoadStateAsync(id,ct);if(s.Status!="AwaitingPlanValidation")throw new InvalidOperationException("Course is not awaiting plan validation.");s.PlanValidated=true;s.Status="Generating";await repo.SaveStateAsync(s,ct);}
+ public async Task ValidatePlanAsync(string id,CancellationToken ct=default){var s=await repo.LoadStateAsync(id,ct);if(s.Status!="AwaitingPlanValidation")throw new InvalidOperationException("Course is not awaiting plan validation.");var editedPlan=await File.ReadAllTextAsync(repo.PlanPath(id),ct);s.Chapters=CoursePlanner.Extract(editedPlan);s.PlanValidated=true;s.Status="Generating";await repo.SaveStateAsync(s,ct);}
  public async Task GenerateCourseAsync(string id,CancellationToken ct=default) {
   var state=await repo.LoadStateAsync(id,ct);if(!state.PlanValidated)throw new InvalidOperationException("Validate plan.md before generation.");if(state.Status=="Completed"){Console.WriteLine("Already completed.");return;}
   state.Status="Generating";await repo.SaveStateAsync(state,ct);
