@@ -62,12 +62,12 @@ public partial class MainWindow : Window
             return;
 
         _refreshQueued = true;
-        Dispatcher.BeginInvoke(() =>
+        Dispatcher.BeginInvoke(new Action(() =>
         {
             _refreshQueued = false;
             RefreshCourses();
             RefreshSelectedCourse();
-        }, System.Windows.Threading.DispatcherPriority.Background);
+        }), System.Windows.Threading.DispatcherPriority.Background);
     }
 
     private void RefreshButton_Click(object sender, RoutedEventArgs e)

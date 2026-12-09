@@ -144,8 +144,11 @@ internal static class Program
                     Path.Combine(courseDirectory, $"chapter-{chapter.Number:00}.md"),
                     chapterMarkdown,
                     new UTF8Encoding(false), ct);
+                var chapterHeading = segment == 1
+                    ? $"## Chapitre {chapter.Number} — {chapter.Title}\n\n"
+                    : string.Empty;
                 await File.AppendAllTextAsync(coursePath,
-                    $"## Chapitre {chapter.Number} — {chapter.Title}\n\n{response.Content}\n\n",
+                    chapterHeading + response.Content + "\n\n",
                     new UTF8Encoding(false), ct);
                 await memory.SaveConversationAsync("assistant",
                     $"Chapitre {chapter.Number}, segment {segment} : {response.Status}", ct);
