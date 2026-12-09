@@ -124,7 +124,7 @@ internal static class Program
                 var chapterContext = await memory.BuildCompactContextAsync(
                     $"{subject} — chapitre {chapter.Number} — {chapter.Title}", 2500, 5, 2, ct);
                 var prompt = JarvisPromptBuilder.BuildChapterPrompt(
-                    subject, chapter.Number, chapter.Title, segment, accumulated.ToString(), chapterContext);
+                    subject, chapter.Number, chapter.Title, plan.Content, segment, accumulated.ToString(), chapterContext);
 
                 var result = await llm.CreatePlanAsync(prompt, Array.Empty<string>(), ct);
                 var response = result.Plan;
