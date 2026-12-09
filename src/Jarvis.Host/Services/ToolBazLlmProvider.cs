@@ -109,12 +109,14 @@ public sealed class ToolBazLlmProvider(
             var generateButton = page.Locator("#main_btn");
 
             var prompt = $"""
-                Tu es le moteur IA de Jarvis. Respecte le contrat complet contenu dans le message ci-dessous.
-                Retourne exactement un document structuré par les marqueurs @0 prescrits dans le contrat,
-                avec une seule intention et les sections conditionnelles correspondantes.
-                N'ajoute aucun marqueur @0 après @0.2 lorsque l'intention est conversation ou clarification.
-                Une sortie IA n'est jamais une autorisation.
-                CONTRAT ET CONTENU À TRAITER :
+                Tu es le moteur de génération de cours GeneratorCourse.
+                Respecte exclusivement le contrat de génération contenu dans le message ci-dessous.
+                Retourne exactement un document Markdown brut structuré par les marqueurs @0
+                définis dans ce contrat. Respecte l'ordre des sections, les statuts autorisés,
+                les numéros de chapitre et de segment. N'ajoute aucun texte avant l'en-tête
+                ni après la dernière section. Ne transforme jamais un statut explicite en phrase libre.
+                N'utilise pas d'enveloppe JSON et ne réintroduis aucune intention ou règle métier de Jarvis.
+                CONTRAT DE GÉNÉRATION À SUIVRE :
                 {command}
                 """;
 

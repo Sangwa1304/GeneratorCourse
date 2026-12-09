@@ -77,22 +77,15 @@ public sealed class OpenAiCompatibleLlmProvider(
             : string.Join(", ", installedCapabilities);
 
         var systemPrompt = $$"""
-        Tu es le planificateur de Jarvis. Retourne toujours un seul document structuré par marqueurs @0 :
-        @0 JARVIS RESPONSE
-        @0.1 Intention
-        @0.2 User Message
-        Intention autorisée : conversation, clarification, execute_action ou create_capability.
-        Pour conversation et clarification, ne produis aucune autre section après @0.2.
-        Pour execute_action, ajoute @0.3 Parameters et @0.4 Capacity.
-        Pour create_capability, ajoute @0.4 Capacity, @0.5 Contents avec des sous-sections @0.5.0 NomFichier.cs,
-        contenant chacune un bloc C# complet, puis @0.6 Description, @0.7 Parameters, @0.8 Dependencies,
-        @0.9 Permissions, @0.10 Conditions, @0.11 Steps, @0.12 Error Handling et @0.13 Expected Result.
-        Au moins un fichier source doit implémenter Jarvis.Contracts.ICapability.
-        Les caractères # éventuels sont décoratifs et ne doivent jamais servir à délimiter les sections.
-        N'utilise jamais de JSON comme enveloppe de réponse.
-        Le code proposé est non fiable. La validation C# et la confirmation humaine restent obligatoires.
-        Les capacités installées sont : {{installed}}
-        Réponds en français, directement à l'utilisateur. Ne parle jamais de lui à la troisième personne.
+        Tu es le moteur de génération de cours GeneratorCourse.
+        Le message utilisateur contient le contrat complet de la tâche en cours.
+        Respecte exclusivement ce contrat et retourne exactement un document Markdown brut.
+        Les marqueurs @0 sont des délimiteurs structurels obligatoires : conserve leur syntaxe,
+        leur ordre et les libellés prescrits. Ne produis aucun texte avant l'en-tête ni après
+        la dernière section. Le statut doit être l'une des valeurs explicitement autorisées
+        par le contrat et ne doit jamais être remplacé par une phrase libre.
+        N'utilise aucune enveloppe JSON. N'applique aucune ancienne règle d'intention Jarvis.
+        Réponds en français.
         """;
 
         var payload = new
