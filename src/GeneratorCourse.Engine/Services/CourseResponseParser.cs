@@ -1,11 +1,11 @@
 using System.Text.RegularExpressions;
-using Jarvis.Host.Models;
+using GeneratorCourse.Engine.Models;
 
-namespace Jarvis.Host.Services;
+namespace GeneratorCourse.Engine.Services;
 
-public static class JarvisResponseParser
+public static class CourseResponseParser
 {
-    public static EvolutionPlan Parse(string response)
+    public static CourseGenerationResponse Parse(string response)
     {
         if (string.IsNullOrWhiteSpace(response))
             throw Invalid("Le document Markdown est vide.");
@@ -41,15 +41,13 @@ public static class JarvisResponseParser
             throw Invalid($"Statut inconnu ou interdit : '{status}'.");
         }
 
-        return new EvolutionPlan
+        return new CourseGenerationResponse
         {
-            Intent = "course_generation",
             Status = status,
             Chapter = chapter,
             Segment = segment,
             Title = title,
-            Content = content,
-            Explanation = content
+            Content = content
         };
     }
 
@@ -82,6 +80,6 @@ public static class JarvisResponseParser
         return null;
     }
 
-    private static LlmProviderException Invalid(string message) =>
+    private static ContentProviderException Invalid(string message) =>
         new("ResponseParser", message + " Aucune suite de génération n'a été déclenchée.", null);
 }

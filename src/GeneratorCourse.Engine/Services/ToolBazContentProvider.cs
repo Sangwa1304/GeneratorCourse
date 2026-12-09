@@ -1,16 +1,16 @@
-using Jarvis.Host.Models;
+using GeneratorCourse.Engine.Models;
 using Microsoft.Playwright;
 
-namespace Jarvis.Host.Services;
+namespace GeneratorCourse.Engine.Services;
 
 /// <summary>
-/// Keeps one Edge browser and one ToolBaz page alive for the lifetime of Jarvis.
+/// Keeps one Edge browser and one ToolBaz page alive for the lifetime of GeneratorCourse.
 /// Requests reuse the same page and are serialized because the website has one input/output pair.
 /// </summary>
-public sealed class ToolBazLlmProvider(
+public sealed class ToolBazContentProvider(
     string url,
     bool headless,
-    int generationTimeoutSeconds) : ILlmProvider, IAsyncDisposable
+    int generationTimeoutSeconds) : IContentProvider, IAsyncDisposable
 {
     private readonly SemaphoreSlim _requestGate = new(1, 1);
     private IPlaywright? _playwright;
@@ -19,62 +19,6 @@ public sealed class ToolBazLlmProvider(
     private bool _disposed;
 
     public string Name => "ToolBaz";
-
-    public async Task<string> RepairAsync(string prompt, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        await _requestGate.WaitAsync(cancellationToken);
-        try
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            await EnsurePageReadyAsync(cancellationToken);
-            var input = _page!.Locator("#input");
-            var output = _page.Locator("#output");
-            await input.FillAsync(prompt);
-            await output.EvaluateAsync("(element) => { element.textContent = ''; }");
-            await _page.Locator("#main_btn").ClickAsync();
-
-            var deadline = DateTime.UtcNow.AddSeconds(generationTimeoutSeconds);
-            var previous = string.Empty;
-            var stable = 0;
-            while (DateTime.UtcNow < deadline)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var current = (await output.InnerTextAsync()).Trim();
-                if (!string.IsNullOrWhiteSpace(current) && current == previous)
-                {
-                    stable++;
-                    if (stable >= 3)
-                        return current;
-                }
-                else
-                {
-                    previous = current;
-                    stable = 0;
-                }
-
-                await _page.WaitForTimeoutAsync(700);
-            }
-
-            throw new TimeoutException("ToolBaz n’a retourné aucune correction.");
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (LlmProviderException)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            throw new LlmProviderException(Name, $"Correction via ToolBaz impossible : {exception.Message}", null, exception);
-        }
-        finally
-        {
-            _requestGate.Release();
-        }
-    }
 
     /// <summary>Starts Edge and loads ToolBaz once. Safe to call repeatedly.</summary>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
@@ -91,9 +35,8 @@ public sealed class ToolBazLlmProvider(
         }
     }
 
-    public async Task<LlmPlanResult> CreatePlanAsync(
+    public async Task<ContentGenerationResult> CreatePlanAsync(
         string command,
-        IReadOnlyCollection<string> installedCapabilities,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -159,19 +102,19 @@ public sealed class ToolBazLlmProvider(
                     "ToolBaz n’a retourné aucune réponse. Un CAPTCHA peut nécessiter une validation manuelle dans Edge.");
 
             var plan = NormalizeResponse(response);
-            return new LlmPlanResult(plan, Name, "ToolBaz", null);
+            return new ContentGenerationResult(plan, Name, "ToolBaz", null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch (LlmProviderException)
+        catch (ContentProviderException)
         {
             throw;
         }
         catch (Exception exception)
         {
-            throw new LlmProviderException(
+            throw new ContentProviderException(
                 Name,
                 $"ToolBaz est indisponible : {exception.Message}",
                 null,
@@ -269,6 +212,6 @@ public sealed class ToolBazLlmProvider(
         }
     }
 
-    private static EvolutionPlan NormalizeResponse(string response) =>
-        JarvisResponseParser.Parse(response.Trim());
+    private static CourseGenerationResponse NormalizeResponse(string response) =>
+        CourseResponseParser.Parse(response.Trim());
 }

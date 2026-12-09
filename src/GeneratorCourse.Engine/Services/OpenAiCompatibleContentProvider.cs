@@ -2,80 +2,27 @@ using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using Jarvis.Host.Models;
+using GeneratorCourse.Engine.Models;
 
-namespace Jarvis.Host.Services;
+namespace GeneratorCourse.Engine.Services;
 
 /// <summary>
 /// Client for providers exposing the OpenAI Chat Completions-compatible API.
 /// </summary>
-public sealed class OpenAiCompatibleLlmProvider(
+public sealed class OpenAiCompatibleContentProvider(
     string name,
     string baseUrl,
     string model,
     string apiKey,
     HttpClient http,
-    string chatPath = "/chat/completions") : ILlmProvider
+    string chatPath = "/chat/completions") : IContentProvider
 {
     public string Name { get; } = name;
 
-    public async Task<string> RepairAsync(string prompt, CancellationToken cancellationToken)
-    {
-        var payload = new
-        {
-            model,
-            temperature = 0.1,
-            max_tokens = 16384,
-            messages = new object[]
-            {
-                new { role = "system", content = "Retourne uniquement les fichiers C# corrigés dans le format demandé." },
-                new { role = "user", content = prompt }
-            }
-        };
-
-        using var request = new HttpRequestMessage(
-            HttpMethod.Post,
-            new Uri($"{baseUrl.TrimEnd('/')}/{chatPath.TrimStart('/')}"));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-        request.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-
-        try
-        {
-            using var response = await http.SendAsync(request, cancellationToken);
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            if (!response.IsSuccessStatusCode)
-                throw new LlmProviderException(Name, $"{Name} a refusé la correction (HTTP {(int)response.StatusCode}).", (int)response.StatusCode);
-
-            using var document = JsonDocument.Parse(body);
-            var content = document.RootElement.GetProperty("choices")[0]
-                .GetProperty("message").GetProperty("content").GetString();
-            return string.IsNullOrWhiteSpace(content)
-                ? throw new InvalidOperationException("Le fournisseur a retourné une correction vide.")
-                : content;
-        }
-        catch (LlmProviderException)
-        {
-            throw;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            throw new LlmProviderException(Name, $"Correction via {Name} impossible : {ex.Message}", null, ex);
-        }
-    }
-
-    public async Task<LlmPlanResult> CreatePlanAsync(
+    public async Task<ContentGenerationResult> CreatePlanAsync(
         string command,
-        IReadOnlyCollection<string> installedCapabilities,
         CancellationToken cancellationToken)
     {
-        var installed = installedCapabilities.Count == 0
-            ? "(aucune)"
-            : string.Join(", ", installedCapabilities);
-
         var systemPrompt = $$"""
         Tu es le moteur de génération de cours GeneratorCourse.
         Le message utilisateur contient le contrat complet de la tâche en cours.
@@ -119,11 +66,11 @@ public sealed class OpenAiCompatibleLlmProvider(
             if (!response.IsSuccessStatusCode)
             {
                 var detail = $"HTTP {(int)response.StatusCode}: {Limit(body)}";
-                throw new LlmProviderException(Name,
+                throw new ContentProviderException(Name,
                     $"{Name} a refusé la requête ({detail}).", (int)response.StatusCode);
             }
         }
-        catch (LlmProviderException)
+        catch (ContentProviderException)
         {
             throw;
         }
@@ -133,7 +80,7 @@ public sealed class OpenAiCompatibleLlmProvider(
         }
         catch (Exception ex)
         {
-            throw new LlmProviderException(Name,
+            throw new ContentProviderException(Name,
                 $"Connexion à {Name} impossible : {ex.Message}", null, ex);
         }
 
@@ -147,25 +94,25 @@ public sealed class OpenAiCompatibleLlmProvider(
             if (string.IsNullOrWhiteSpace(content))
                 throw new InvalidOperationException("Le fournisseur a retourné un contenu vide.");
 
-            var plan = JarvisResponseParser.Parse(content);
+            var plan = CourseResponseParser.Parse(content);
 
             if (Debugger.IsAttached)
                 Debugger.Break(); // Point d'arrêt : réponse Jarvis analysée avant retour.
 
-            LlmTokenUsage? usage = null;
+            TokenUsage? usage = null;
             if (root.TryGetProperty("usage", out var usageElement))
             {
                 var prompt = ReadInt(usageElement, "prompt_tokens");
                 var completion = ReadInt(usageElement, "completion_tokens");
                 var total = ReadInt(usageElement, "total_tokens");
-                usage = new LlmTokenUsage(prompt, completion, total);
+                usage = new TokenUsage(prompt, completion, total);
             }
 
-            return new LlmPlanResult(plan, Name, model, usage);
+            return new ContentGenerationResult(plan, Name, model, usage);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
         {
-            throw new LlmProviderException(Name,
+            throw new ContentProviderException(Name,
                 $"Réponse {Name} non exploitable : {ex.Message}", null, ex);
         }
     }

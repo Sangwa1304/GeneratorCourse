@@ -1,18 +1,17 @@
-using System.Diagnostics;
 using Microsoft.Extensions.Configuration;
 
-namespace Jarvis.Host.Services;
+namespace GeneratorCourse.Engine.Services;
 
 /// <summary>
 /// Routes requests to the configured cloud provider. The console key command can
 /// replace this with one session-only provider whose API key is never persisted.
 /// </summary>
-public sealed class LlmProviderManager : ILlmProvider, IAsyncDisposable
+public sealed class ContentProviderManager : IContentProvider, IAsyncDisposable
 {
     private readonly HttpClient _http;
     private readonly IConfiguration _config;
-    private IReadOnlyList<ILlmProvider> _providers;
-    private readonly HashSet<ILlmProvider> _ownedProviders = [];
+    private IReadOnlyList<IContentProvider> _providers;
+    private readonly HashSet<IContentProvider> _ownedProviders = [];
 
     public string Name => _providers.Count switch
     {
@@ -21,7 +20,7 @@ public sealed class LlmProviderManager : ILlmProvider, IAsyncDisposable
         _ => "LLM failover"
     };
 
-    public LlmProviderManager(HttpClient http, IConfiguration config)
+    public ContentProviderManager(HttpClient http, IConfiguration config)
     {
         _http = http;
         _config = config;
@@ -62,7 +61,7 @@ public sealed class LlmProviderManager : ILlmProvider, IAsyncDisposable
     /// <summary>Preloads long-lived browser providers before the interactive command loop.</summary>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
-        foreach (var provider in _providers.OfType<ToolBazLlmProvider>())
+        foreach (var provider in _providers.OfType<ToolBazContentProvider>())
         {
             try
             {
@@ -89,7 +88,7 @@ public sealed class LlmProviderManager : ILlmProvider, IAsyncDisposable
         _ownedProviders.Clear();
     }
 
-    private IReadOnlyList<ILlmProvider> BuildConfiguredProviders()
+    private IReadOnlyList<IContentProvider> BuildConfiguredProviders()
     {
         var geminiKey = _config["Llm:Gemini:ApiKey"]
             ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
@@ -118,7 +117,7 @@ public sealed class LlmProviderManager : ILlmProvider, IAsyncDisposable
             : null;
 
         var primary = (_config["Llm:PrimaryProvider"] ?? "ToolBaz").Trim();
-        var providers = new Dictionary<string, ILlmProvider?>(StringComparer.OrdinalIgnoreCase)
+        var providers = new Dictionary<string, IContentProvider?>(StringComparer.OrdinalIgnoreCase)
         {
             ["Gemini"] = gemini,
             ["OpenAI"] = openAi,
@@ -127,18 +126,18 @@ public sealed class LlmProviderManager : ILlmProvider, IAsyncDisposable
             ["ToolBaz"] = toolBaz
         };
         var ordered = providers.TryGetValue(primary, out var selected)
-            ? new ILlmProvider?[] { selected, gemini, openAi, freeAi, toolBaz }
-            : new ILlmProvider?[] { gemini, openAi, freeAi, toolBaz };
+            ? new IContentProvider?[] { selected, gemini, openAi, freeAi, toolBaz }
+            : new IContentProvider?[] { gemini, openAi, freeAi, toolBaz };
 
         return ordered.Where(provider => provider is not null)
-            .Cast<ILlmProvider>().Distinct().ToArray();
+            .Cast<IContentProvider>().Distinct().ToArray();
     }
 
-    private ILlmProvider CreateProvider(string providerName, string apiKey)
+    private IContentProvider CreateProvider(string providerName, string apiKey)
     {
         if (providerName.Equals("Gemini", StringComparison.OrdinalIgnoreCase))
         {
-            return new OpenAiCompatibleLlmProvider(
+            return new OpenAiCompatibleContentProvider(
                 "Google Gemini",
                 _config["Llm:Gemini:BaseUrl"] ?? "https://generativelanguage.googleapis.com/v1beta/openai",
                 _config["Llm:Gemini:Model"] ?? "gemini-3.8-flash",
@@ -148,7 +147,7 @@ public sealed class LlmProviderManager : ILlmProvider, IAsyncDisposable
 
         if (providerName.Equals("OpenAI", StringComparison.OrdinalIgnoreCase))
         {
-            return new OpenAiCompatibleLlmProvider(
+            return new OpenAiCompatibleContentProvider(
                 "OpenAI",
                 _config["Llm:OpenAI:BaseUrl"] ?? "https://api.openai.com/v1",
                 _config["Llm:OpenAI:Model"] ?? "gpt-4.1-mini",
@@ -159,7 +158,7 @@ public sealed class LlmProviderManager : ILlmProvider, IAsyncDisposable
         if (providerName.Equals("Free.ai", StringComparison.OrdinalIgnoreCase)
             || providerName.Equals("FreeAI", StringComparison.OrdinalIgnoreCase))
         {
-            return new OpenAiCompatibleLlmProvider(
+            return new OpenAiCompatibleContentProvider(
                 "Free.ai",
                 _config["Llm:FreeAI:BaseUrl"] ?? "https://api.free.ai",
                 _config["Llm:FreeAI:Model"] ?? "qwen7b",
@@ -176,7 +175,7 @@ public sealed class LlmProviderManager : ILlmProvider, IAsyncDisposable
             var headless = false;/*!bool.TryParse(_config["Llm:ToolBaz:Headless"], out var configuredHeadless)
                 || configuredHeadless;*/
 
-            return new ToolBazLlmProvider(
+            return new ToolBazContentProvider(
                 _config["Llm:ToolBaz:Url"] ?? "https://toolbaz.com/writer/ai-writing-assistant",
                 headless,
                 timeout);
@@ -186,9 +185,8 @@ public sealed class LlmProviderManager : ILlmProvider, IAsyncDisposable
             "Fournisseur inconnu. Choisis Gemini, OpenAI, Free.ai ou ToolBaz.", nameof(providerName));
     }
 
-    public async Task<LlmPlanResult> CreatePlanAsync(
+    public async Task<ContentGenerationResult> CreatePlanAsync(
         string command,
-        IReadOnlyCollection<string> installedCapabilities,
         CancellationToken cancellationToken)
     {
         if (_providers.Count == 0)
@@ -201,13 +199,13 @@ public sealed class LlmProviderManager : ILlmProvider, IAsyncDisposable
         {
             try
             { // Point d'arrêt : fournisseur sélectionné avant l'appel.
-                return await provider.CreatePlanAsync(command, installedCapabilities, cancellationToken);
+                return await provider.CreatePlanAsync(command, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
             }
-            catch (LlmProviderException ex)
+            catch (ContentProviderException ex)
             {
                 failures.Add($"{ex.Provider}: {ex.Message}");
                 Console.WriteLine($"[LLM] {ex.Provider} indisponible. Essai du fournisseur suivant...");
@@ -218,29 +216,5 @@ public sealed class LlmProviderManager : ILlmProvider, IAsyncDisposable
             "Tous les fournisseurs IA configurés ont échoué : " + string.Join(" | ", failures));
     }
 
-    public async Task<string> RepairAsync(string prompt, CancellationToken cancellationToken)
-    {
-        if (_providers.Count == 0)
-            throw new InvalidOperationException("Aucun fournisseur IA externe n'est configuré.");
 
-        var failures = new List<string>();
-        foreach (var provider in _providers)
-        {
-            try
-            {
-                return await provider.RepairAsync(prompt, cancellationToken);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (LlmProviderException ex)
-            {
-                failures.Add($"{ex.Provider}: {ex.Message}");
-            }
-        }
-
-        throw new InvalidOperationException(
-            "Tous les fournisseurs IA configurés ont échoué pour la correction : " + string.Join(" | ", failures));
-    }
 }
