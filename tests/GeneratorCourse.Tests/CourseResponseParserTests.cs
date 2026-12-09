@@ -28,7 +28,7 @@ public sealed class CourseResponseParserTests
             Objectifs.
             """;
 
-        var parsed = JarvisResponseParser.Parse(response);
+        var parsed = GeneratorCourseResponseParser.Parse(response);
 
         Assert.Equal("PLAN_READY", parsed.Status);
         Assert.Equal(0, parsed.Chapter);
@@ -59,7 +59,7 @@ public sealed class CourseResponseParserTests
             Contenu du segment.
             """;
 
-        var parsed = JarvisResponseParser.Parse(response);
+        var parsed = GeneratorCourseResponseParser.Parse(response);
 
         Assert.Equal(status, parsed.Status);
         Assert.Equal(2, parsed.Chapter);
@@ -88,6 +88,6 @@ public sealed class CourseResponseParserTests
             Contenu.
             """;
 
-        Assert.Throws<LlmProviderException>(() => JarvisResponseParser.Parse(response));
+        Assert.Throws<ContentProviderException>(() => GeneratorCourseResponseParser.Parse(response));
     }
 }
