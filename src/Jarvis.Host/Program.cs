@@ -34,7 +34,7 @@ internal static class Program
         Directory.CreateDirectory(coursesRoot);
 
         Console.WriteLine("GeneratorCourse — moteur ToolBaz réutilisant l'infrastructure Jarvis.");
-        Console.WriteLine("Commandes : exit (quitter), key (changer de fournisseur).");
+        Console.WriteLine("Commandes : exit (quitter).");
 
         while (true)
         {
@@ -44,11 +44,6 @@ internal static class Program
                 continue;
             if (subject.Equals("exit", StringComparison.OrdinalIgnoreCase))
                 break;
-            if (subject.Equals("key", StringComparison.OrdinalIgnoreCase))
-            {
-                Console.WriteLine("Les clés temporaires sont gérées par le gestionnaire Jarvis existant.");
-                continue;
-            }
 
             try
             {
@@ -98,6 +93,7 @@ internal static class Program
 
         var chapters = Regex.Matches(plan.Content,
                 @"(?im)^##\s+Chapitre\s+(\d+)\s*[—–:-]\s*(.+?)\s*$")
+            .Cast<Match>()
             .Select(match => new
             {
                 Number = int.Parse(match.Groups[1].Value),
@@ -143,13 +139,13 @@ internal static class Program
                     accumulated.AppendLine().AppendLine();
                 accumulated.Append(response.Content);
 
-                var chapterMarkdown = $"## Chapitre {chapter.Number} — {chapter.Title}\n\n{accumulated}\n";
+                var chapterMarkdown = $"# Chapitre {chapter.Number} — {chapter.Title}\n\n{accumulated}\n";
                 await File.WriteAllTextAsync(
                     Path.Combine(courseDirectory, $"chapter-{chapter.Number:00}.md"),
                     chapterMarkdown,
                     new UTF8Encoding(false), ct);
                 await File.AppendAllTextAsync(coursePath,
-                    response.Content + "\n\n",
+                    $"## Chapitre {chapter.Number} — {chapter.Title}\n\n{response.Content}\n\n",
                     new UTF8Encoding(false), ct);
                 await memory.SaveConversationAsync("assistant",
                     $"Chapitre {chapter.Number}, segment {segment} : {response.Status}", ct);

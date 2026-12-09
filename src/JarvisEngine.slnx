@@ -1,6 +1,6 @@
 <Solution>
   <Project Path="Jarvis.Contracts/Jarvis.Contracts.csproj" />
   <Project Path="Jarvis.Host/Jarvis.Host.csproj" />
-  <Project Path="TestGoogleApiRequest/TestGoogleApiRequest.csproj" Id="680c56dc-f742-4628-a8ae-5cb4122de8c2" />
+  <Project Path="GeneratorCourse.Wpf/GeneratorCourse.Wpf.csproj" />
   <Project Path="../tests/Jarvis.Host.Tests/Jarvis.Host.Tests.csproj" />
 </Solution>
