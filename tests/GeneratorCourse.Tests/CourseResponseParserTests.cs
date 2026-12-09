@@ -1,7 +1,7 @@
-using Jarvis.Host.Services;
+using GeneratorCourse.Engine.Services;
 using Xunit;
 
-namespace Jarvis.Host.Tests;
+namespace GeneratorCourse.Tests;
 
 public sealed class CourseResponseParserTests
 {

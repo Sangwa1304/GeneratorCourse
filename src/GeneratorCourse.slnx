@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="GeneratorCourse.Engine/GeneratorCourse.Engine.csproj" />
+  <Project Path="GeneratorCourse.Wpf/GeneratorCourse.Wpf.csproj" />
+  <Project Path="../tests/GeneratorCourse.Tests/GeneratorCourse.Tests.csproj" />
+</Solution>

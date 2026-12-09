@@ -15,6 +15,6 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Jarvis.Host/Jarvis.Host.csproj" />
+    <ProjectReference Include="../../src/GeneratorCourse.Engine/GeneratorCourse.Engine.csproj" />
   </ItemGroup>
 </Project>
