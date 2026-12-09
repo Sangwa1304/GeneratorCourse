@@ -1,11 +1,11 @@
 using System.Text.RegularExpressions;
 namespace GeneratorCourse.Core;
 public sealed class CourseResponseParser {
- private static readonly Regex Header=new(@"(?m)^#\\s*@0\\s+COURSE GENERATION RESPONSE\\s*:\\s*$",RegexOptions.IgnoreCase|RegexOptions.Compiled);
- private static readonly Regex Marker=new(@"(?im)^[ \\t]*(?:#+[ \\t]*)?(?<marker>@0\\.\\d+)(?:[ \\t]+|:)[^\\r\\n]*(?:\\r?\\n|$)",RegexOptions.Compiled);
+ private static readonly Regex Header=new(@"(?m)^#\s*@0\s+COURSE GENERATION RESPONSE\s*:\s*$",RegexOptions.IgnoreCase|RegexOptions.Compiled);
+ private static readonly Regex Marker=new(@"(?im)^[ \t]*(?:#+[ \t]*)?(?<marker>@0\.\d+)(?:[ \t]+|:)[^\r\n]*(?:\r?\n|$)",RegexOptions.Compiled);
  public ParsedResponse Parse(string markdown) {
   if(string.IsNullOrWhiteSpace(markdown))throw new InvalidDataException("ToolBaz returned an empty response.");
-  var text=markdown.Replace("\\r\\n","\\n").Trim();var h=Header.Match(text);
+  var text=markdown.Replace("\r\n","\n").Trim();var h=Header.Match(text);
   if(!h.Success||h.Index!=0)throw new InvalidDataException("Response must start with '# @0 COURSE GENERATION RESPONSE :'.");
   var matches=Marker.Matches(text);var sections=new Dictionary<string,string>();
   for(int i=0;i<matches.Count;i++){var m=matches[i];var end=i+1<matches.Count?matches[i+1].Index:text.Length;sections[m.Groups["marker"].Value]=text[(m.Index+m.Length)..end].Trim();}
