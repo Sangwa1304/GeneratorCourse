@@ -1,0 +1,29 @@
+name: .NET validation
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - fix/capability-runtime-validation-v1
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore src/JarvisEngine.slnx
+
+      - name: Build
+        run: dotnet build src/JarvisEngine.slnx --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test src/JarvisEngine.slnx --configuration Release --no-build --verbosity normal
