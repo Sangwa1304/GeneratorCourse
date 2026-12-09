@@ -31,7 +31,7 @@ public sealed class OpenAiCompatibleContentProvider(
         leur ordre et les libellés prescrits. Ne produis aucun texte avant l'en-tête ni après
         la dernière section. Le statut doit être l'une des valeurs explicitement autorisées
         par le contrat et ne doit jamais être remplacé par une phrase libre.
-        N'utilise aucune enveloppe JSON. N'applique aucune ancienne règle d'intention Jarvis.
+        N'utilise aucune enveloppe JSON. N'applique aucune ancienne règle d'intention d'assistant.
         Réponds en français.
         """;
 
@@ -97,7 +97,7 @@ public sealed class OpenAiCompatibleContentProvider(
             var plan = CourseResponseParser.Parse(content);
 
             if (Debugger.IsAttached)
-                Debugger.Break(); // Point d'arrêt : réponse Jarvis analysée avant retour.
+                Debugger.Break(); // Point d'arrêt : réponse de génération analysée avant retour.
 
             TokenUsage? usage = null;
             if (root.TryGetProperty("usage", out var usageElement))

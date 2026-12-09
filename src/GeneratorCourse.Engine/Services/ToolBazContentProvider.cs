@@ -58,7 +58,7 @@ public sealed class ToolBazContentProvider(
                 définis dans ce contrat. Respecte l'ordre des sections, les statuts autorisés,
                 les numéros de chapitre et de segment. N'ajoute aucun texte avant l'en-tête
                 ni après la dernière section. Ne transforme jamais un statut explicite en phrase libre.
-                N'utilise pas d'enveloppe JSON et ne réintroduis aucune intention ou règle métier de Jarvis.
+                N'utilise pas d'enveloppe JSON et ne réintroduis aucune intention ou règle métier étrangère à la génération de cours.
                 CONTRAT DE GÉNÉRATION À SUIVRE :
                 {command}
                 """;
