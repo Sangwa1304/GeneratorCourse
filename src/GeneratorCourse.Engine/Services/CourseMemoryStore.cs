@@ -2,19 +2,19 @@ using System.Globalization;
 using System.Text;
 using Microsoft.Data.Sqlite;
 
-namespace Jarvis.Host.Services;
+namespace GeneratorCourse.Engine.Services;
 
 /// <summary>
-/// Persistent local conversation and execution memory stored in SQLite.
+/// Persistent local generation history stored in SQLite.
 /// </summary>
-public sealed class JarvisMemoryStore : IAsyncDisposable
+public sealed class CourseMemoryStore : IAsyncDisposable
 {
     private readonly string _databasePath;
     private readonly string _connectionString;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _disposed;
 
-    public JarvisMemoryStore(string databasePath)
+    public CourseMemoryStore(string databasePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
 
@@ -54,25 +54,6 @@ public sealed class JarvisMemoryStore : IAsyncDisposable
 
                 CREATE INDEX IF NOT EXISTS IX_ConversationEntries_IdDesc
                     ON ConversationEntries(Id DESC);
-
-                CREATE TABLE IF NOT EXISTS Experiences (
-                    Id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    Kind TEXT NOT NULL,
-                    Summary TEXT NOT NULL,
-                    Details TEXT NOT NULL DEFAULT '',
-                    Succeeded INTEGER NOT NULL,
-                    CreatedAtUtc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-                );
-
-                CREATE INDEX IF NOT EXISTS IX_Experiences_IdDesc
-                    ON Experiences(Id DESC);
-
-                CREATE TABLE IF NOT EXISTS Capabilities (
-                    Name TEXT PRIMARY KEY COLLATE NOCASE,
-                    Description TEXT NOT NULL DEFAULT '',
-                    Status TEXT NOT NULL,
-                    UpdatedAtUtc TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-                );
                 """;
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
@@ -107,78 +88,10 @@ public sealed class JarvisMemoryStore : IAsyncDisposable
         }
     }
 
-    public async Task SaveExperienceAsync(
-        string kind,
-        string summary,
-        string details,
-        bool succeeded,
-        CancellationToken cancellationToken = default)
-    {
-        ThrowIfDisposed();
-        ArgumentException.ThrowIfNullOrWhiteSpace(kind);
-
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            await using var connection = await OpenAsync(cancellationToken);
-            await using var command = connection.CreateCommand();
-            command.CommandText = """
-                INSERT INTO Experiences(Kind, Summary, Details, Succeeded)
-                VALUES ($kind, $summary, $details, $succeeded);
-                DELETE FROM Experiences
-                WHERE Id NOT IN (SELECT Id FROM Experiences ORDER BY Id DESC LIMIT 1000);
-                """;
-            command.Parameters.AddWithValue("$kind", kind.Trim());
-            command.Parameters.AddWithValue("$summary", Limit(summary ?? string.Empty, 1000));
-            command.Parameters.AddWithValue("$details", Limit(details ?? string.Empty, 4000));
-            command.Parameters.AddWithValue("$succeeded", succeeded ? 1 : 0);
-            await command.ExecuteNonQueryAsync(cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    public async Task UpsertCapabilityAsync(
-        string name,
-        string description,
-        string status,
-        CancellationToken cancellationToken = default)
-    {
-        ThrowIfDisposed();
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        ArgumentException.ThrowIfNullOrWhiteSpace(status);
-
-        await _gate.WaitAsync(cancellationToken);
-        try
-        {
-            await using var connection = await OpenAsync(cancellationToken);
-            await using var command = connection.CreateCommand();
-            command.CommandText = """
-                INSERT INTO Capabilities(Name, Description, Status)
-                VALUES ($name, $description, $status)
-                ON CONFLICT(Name) DO UPDATE SET
-                    Description = excluded.Description,
-                    Status = excluded.Status,
-                    UpdatedAtUtc = strftime('%Y-%m-%dT%H:%M:%fZ','now');
-                """;
-            command.Parameters.AddWithValue("$name", name.Trim());
-            command.Parameters.AddWithValue("$description", Limit(description ?? string.Empty, 1000));
-            command.Parameters.AddWithValue("$status", status.Trim());
-            await command.ExecuteNonQueryAsync(cancellationToken);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
     public async Task<string> BuildCompactContextAsync(
         string? query = null,
         int maxCharacters = 6000,
         int recentMessages = 12,
-        int recentExperiences = 4,
         CancellationToken cancellationToken = default)
     {
         ThrowIfDisposed();
@@ -190,7 +103,6 @@ public sealed class JarvisMemoryStore : IAsyncDisposable
             var builder = new StringBuilder();
             var recentIds = new HashSet<long>();
             var safeMessageLimit = Math.Clamp(recentMessages, 0, 20);
-            var safeExperienceLimit = Math.Clamp(recentExperiences, 0, 10);
 
             if (safeMessageLimit > 0)
             {
@@ -249,29 +161,7 @@ public sealed class JarvisMemoryStore : IAsyncDisposable
                 }
             }
 
-            if (safeExperienceLimit > 0)
-            {
-                await using var experiences = connection.CreateCommand();
-                experiences.CommandText = """
-                    SELECT Kind, Summary, Succeeded FROM Experiences
-                    ORDER BY Id DESC LIMIT $limit;
-                    """;
-                experiences.Parameters.AddWithValue("$limit", safeExperienceLimit);
 
-                await using var reader = await experiences.ExecuteReaderAsync(cancellationToken);
-                var rows = new List<string>();
-                while (await reader.ReadAsync(cancellationToken))
-                {
-                    var status = reader.GetInt32(2) == 1 ? "réussi" : "échoué";
-                    rows.Add($"- {reader.GetString(0)} ({status}) : {Limit(reader.GetString(1), 250)}");
-                }
-
-                if (rows.Count > 0)
-                {
-                    builder.AppendLine("Historique opérationnel :")
-                        .AppendLine(string.Join("\n", rows));
-                }
-            }
 
             var terms = ExtractSearchTerms(query);
             if (terms.Length > 0)
@@ -308,23 +198,7 @@ public sealed class JarvisMemoryStore : IAsyncDisposable
                 }
             }
 
-            await using (var capabilities = connection.CreateCommand())
-            {
-                capabilities.CommandText = """
-                    SELECT Name, Status FROM Capabilities
-                    WHERE Status = 'Active' ORDER BY Name LIMIT 12;
-                    """;
-                await using var reader = await capabilities.ExecuteReaderAsync(cancellationToken);
-                var names = new List<string>();
-                while (await reader.ReadAsync(cancellationToken))
-                    names.Add($"{reader.GetString(0)} [{reader.GetString(1)}]");
 
-                if (names.Count > 0)
-                {
-                    builder.AppendLine("Capacités installées :")
-                        .AppendLine(string.Join(", ", names));
-                }
-            }
 
             var context = builder.ToString().Trim();
             if (context.Length <= maxCharacters)

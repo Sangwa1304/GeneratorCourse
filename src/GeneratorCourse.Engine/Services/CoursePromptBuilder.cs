@@ -1,6 +1,6 @@
-namespace Jarvis.Host.Services;
+namespace GeneratorCourse.Engine.Services;
 
-public static class JarvisPromptBuilder
+public static class CoursePromptBuilder
 {
     public static string BuildPlanPrompt(string subject, string context)
     {

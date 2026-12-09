@@ -1,9 +1,9 @@
 using System.Text;
 using System.Text.RegularExpressions;
-using Jarvis.Host.Services;
+using GeneratorCourse.Engine.Services;
 using Microsoft.Extensions.Configuration;
 
-namespace Jarvis.Host;
+namespace GeneratorCourse.Engine;
 
 internal static class Program
 {
@@ -23,17 +23,17 @@ internal static class Program
             .Build();
 
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
-        await using var llm = new LlmProviderManager(http, config);
+        await using var llm = new ContentProviderManager(http, config);
         await llm.InitializeAsync();
 
         var memoryPath = config["Paths:MemoryDatabase"] ?? "data/memory/generator-course.db";
-        await using var memory = new JarvisMemoryStore(memoryPath);
+        await using var memory = new CourseMemoryStore(memoryPath);
         await memory.InitializeAsync();
 
         var coursesRoot = Path.GetFullPath(config["Paths:Courses"] ?? "data/courses");
         Directory.CreateDirectory(coursesRoot);
 
-        Console.WriteLine("GeneratorCourse — moteur ToolBaz réutilisant l'infrastructure Jarvis.");
+        Console.WriteLine("GeneratorCourse — moteur ToolBaz réutilisant l'infrastructure GeneratorCourse.");
         Console.WriteLine("Commandes : exit (quitter).");
 
         while (true)
@@ -63,8 +63,8 @@ internal static class Program
     private static async Task GenerateCourseAsync(
         string subject,
         string coursesRoot,
-        LlmProviderManager llm,
-        JarvisMemoryStore memory,
+        ContentProviderManager llm,
+        CourseMemoryStore memory,
         CancellationToken ct)
     {
         var courseDirectory = Path.Combine(coursesRoot, CreateSlug(subject));
@@ -72,9 +72,9 @@ internal static class Program
         var planPath = Path.Combine(courseDirectory, "plan.md");
         var coursePath = Path.Combine(courseDirectory, "course.md");
 
-        var context = await memory.BuildCompactContextAsync(subject, 4000, 8, 3, ct);
-        var planPrompt = JarvisPromptBuilder.BuildPlanPrompt(subject, context);
-        var planResult = await llm.CreatePlanAsync(planPrompt, Array.Empty<string>(), ct);
+        var context = await memory.BuildCompactContextAsync(subject, 4000, 8, ct);
+        var planPrompt = CoursePromptBuilder.BuildPlanPrompt(subject, context);
+        var planResult = await llm.CreatePlanAsync(planPrompt, ct);
         var plan = planResult.Plan;
         if (plan.Status != "PLAN_READY")
             throw new InvalidOperationException($"Le fournisseur a retourné '{plan.Status}' au lieu de PLAN_READY.");
@@ -122,11 +122,11 @@ internal static class Program
                     throw new InvalidOperationException($"Limite de 30 segments atteinte pour le chapitre {chapter.Number}.");
 
                 var chapterContext = await memory.BuildCompactContextAsync(
-                    $"{subject} — chapitre {chapter.Number} — {chapter.Title}", 2500, 5, 2, ct);
-                var prompt = JarvisPromptBuilder.BuildChapterPrompt(
+                    $"{subject} — chapitre {chapter.Number} — {chapter.Title}", 2500, 5, ct);
+                var prompt = CoursePromptBuilder.BuildChapterPrompt(
                     subject, chapter.Number, chapter.Title, plan.Content, segment, accumulated.ToString(), chapterContext);
 
-                var result = await llm.CreatePlanAsync(prompt, Array.Empty<string>(), ct);
+                var result = await llm.CreatePlanAsync(prompt, ct);
                 var response = result.Plan;
 
                 if (response.Chapter != chapter.Number || response.Segment != segment)
