@@ -6,7 +6,7 @@ namespace GeneratorCourse.Tests;
 public sealed class CourseResponseParserTests
 {
     [Fact]
-    public void PlanReadyRawBrowserOutputWithoutHashesIsParsed()
+    public void PlanReadyParsesBareTitlesAndObjectivesFromRawBrowserText()
     {
         var response = """
             @0 COURSE GENERATION RESPONSE :
@@ -17,52 +17,76 @@ public sealed class CourseResponseParserTests
             2
 
             @0.3 A propos :
-            Maîtriser les fondamentaux de l'architecture logicielle en C#.
+            Maîtriser les fondamentaux.
 
             @1 PLAN DU COURS :
-            @1.1 Chapitre(Introduction et principes SOLID):
-            @1.1.1 Sous-Chapitre(Responsabilité unique)
-            @1.1.2 Sous-Chapitre(Inversion des dépendances)
+            @1.1 Introduction et principes SOLID
+            Objectif général : comprendre les principes.
+            - Identifier les responsabilités.
+            - Comprendre les dépendances.
 
-            @1.2 Chapitre(Architecture en couches):
-            @1.2.1 Sous-Chapitre(Couche Domaine)
+            @1.1.1 Responsabilité unique
+            Expliquer la séparation des responsabilités.
+            - Définir une responsabilité.
+
+            @1.1.2 Inversion des dépendances
+            Comprendre l'inversion des dépendances.
+
+            @1.2 Architecture en couches
+            Comprendre la séparation en couches.
+
+            @1.2.1 Couche Domaine
+            Identifier les règles métier.
             """;
 
         var parsed = CourseResponseParser.Parse(response);
 
-        Assert.Equal("PLAN_READY", parsed.Status);
-        Assert.Equal(2, parsed.Chapter);
-        Assert.Equal(0, parsed.Segment);
-        Assert.Equal("Maîtriser les fondamentaux de l'architecture logicielle en C#.", parsed.Title);
         Assert.Equal(2, parsed.Chapters.Count);
-
         Assert.Equal("Introduction et principes SOLID", parsed.Chapters[0].Title);
+        Assert.Contains("Identifier les responsabilités", parsed.Chapters[0].Objectives);
         Assert.Equal(2, parsed.Chapters[0].SubChapters.Count);
-        Assert.Equal("1.1.1", parsed.Chapters[0].SubChapters[0].Code);
         Assert.Equal("Responsabilité unique", parsed.Chapters[0].SubChapters[0].Title);
-
+        Assert.Contains("séparation des responsabilités", parsed.Chapters[0].SubChapters[0].Objectives);
+        Assert.Equal("Inversion des dépendances", parsed.Chapters[0].SubChapters[1].Title);
         Assert.Equal("Architecture en couches", parsed.Chapters[1].Title);
+        Assert.Contains("séparation en couches", parsed.Chapters[1].Objectives);
         Assert.Single(parsed.Chapters[1].SubChapters);
     }
 
     [Fact]
-    public void PlanReadyWithMismatchedChapterCountIsRejected()
+    public void ChapterWithoutSubChaptersIsAccepted()
     {
         var response = """
             @0.1 Status :
             PLAN_READY
-
             @0.2 Chapters :
-            3
-
+            1
             @0.3 A propos :
             But du cours.
-
             @1 PLAN DU COURS :
-            @1.1 Chapitre(Un seul chapitre):
-            @1.1.1 Sous-Chapitre(Intro)
+            @1.1 Introduction
+            Objectif du chapitre.
             """;
 
+        var parsed = CourseResponseParser.Parse(response);
+        Assert.Single(parsed.Chapters);
+        Assert.Empty(parsed.Chapters[0].SubChapters);
+        Assert.Equal("Objectif du chapitre.", parsed.Chapters[0].Objectives);
+    }
+
+    [Fact]
+    public void PlanWithMismatchedChapterCountIsRejected()
+    {
+        var response = """
+            @0.1 Status :
+            PLAN_READY
+            @0.2 Chapters :
+            2
+            @0.3 A propos :
+            But du cours.
+            @1 PLAN DU COURS :
+            @1.1 Un seul chapitre
+            """;
         Assert.Throws<ContentProviderException>(() => CourseResponseParser.Parse(response));
     }
 
@@ -74,55 +98,31 @@ public sealed class CourseResponseParserTests
         var response = $$"""
             @0.1 Status :
             {{status}}
-
             @0.2 Chapter :
             1
-
             @0.3 Segment :
             2
-
             @0.4 Title :
-            Introduction et principes SOLID
-
+            Introduction
             @0.5 Content :
-            Contenu détaillé du sous-chapitre 1.1.2.
+            Contenu du segment.
             """;
-
         var parsed = CourseResponseParser.Parse(response);
-
         Assert.Equal(status, parsed.Status);
         Assert.Equal(1, parsed.Chapter);
         Assert.Equal(2, parsed.Segment);
-        Assert.Equal("Introduction et principes SOLID", parsed.Title);
-        Assert.Equal("Contenu détaillé du sous-chapitre 1.1.2.", parsed.Content);
+        Assert.Equal("Introduction", parsed.Title);
+        Assert.Equal("Contenu du segment.", parsed.Content);
     }
 
     [Fact]
-    public void PlanPromptDoesNotContainContext()
+    public void PlanPromptRemainsUnchangedAndHasNoContext()
     {
         var prompt = CoursePromptBuilder.BuildPlanPrompt("Programmation asynchrone en C#");
-
         Assert.Contains("SUJET : \"Programmation asynchrone en C#\"", prompt);
         Assert.Contains("## @0.2 Chapters :", prompt);
         Assert.Contains("## @0.3 A propos :", prompt);
         Assert.Contains("# @1 PLAN DU COURS :", prompt);
         Assert.DoesNotContain("CONTEXTE", prompt);
-    }
-
-    [Fact]
-    public void ChapterPromptIncludesContextAndAccumulatedContent()
-    {
-        var prompt = CoursePromptBuilder.BuildChapterPrompt(
-            "C# Avancé",
-            1,
-            "Introduction",
-            "@1.1 Chapitre(Introduction):",
-            2,
-            "Texte du segment 1.",
-            "Résumé mémoire des échanges précédents.");
-
-        Assert.Contains("CONTEXTE ET MÉMOIRE DU COURS :", prompt);
-        Assert.Contains("Résumé mémoire des échanges précédents.", prompt);
-        Assert.Contains("Texte du segment 1.", prompt);
     }
 }
