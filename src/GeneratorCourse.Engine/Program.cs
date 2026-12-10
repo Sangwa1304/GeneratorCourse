@@ -45,35 +45,21 @@ internal static class Program
             if (subject.Equals("exit", StringComparison.OrdinalIgnoreCase))
                 break;
 
-            try
-            {
-                await GenerateCourseAsync(subject, coursesRoot, llm, memory, CancellationToken.None);
-            }
-            catch (OperationCanceledException)
-            {
-                Console.WriteLine("Génération annulée.");
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Erreur : {ex.Message}");
-            }
+            try { await GenerateCourseAsync(subject, coursesRoot, llm, memory, CancellationToken.None); }
+            catch (OperationCanceledException) { Console.WriteLine("Génération annulée."); }
+            catch (Exception ex) { Console.WriteLine($"Erreur : {ex.Message}"); }
         }
     }
 
-    private static async Task GenerateCourseAsync(
-        string subject,
-        string coursesRoot,
-        ContentProviderManager llm,
-        CourseMemoryStore memory,
-        CancellationToken ct)
+    private static async Task GenerateCourseAsync(string subject, string coursesRoot,
+        ContentProviderManager llm, CourseMemoryStore memory, CancellationToken ct)
     {
         var courseDirectory = Path.Combine(coursesRoot, CreateSlug(subject));
         Directory.CreateDirectory(courseDirectory);
         var planPath = Path.Combine(courseDirectory, "plan.md");
         var coursePath = Path.Combine(courseDirectory, "course.md");
 
-        var planPrompt = CoursePromptBuilder.BuildPlanPrompt(subject);
-        var planResult = await llm.GenerateAsync(planPrompt, ct);
+        var planResult = await llm.GenerateAsync(CoursePromptBuilder.BuildPlanPrompt(subject), ct);
         var plan = planResult.Response;
         if (plan.Status != "PLAN_READY")
             throw new InvalidOperationException($"Le fournisseur a retourné '{plan.Status}' au lieu de PLAN_READY.");
@@ -82,8 +68,7 @@ internal static class Program
         await memory.SaveConversationAsync("user", subject, ct);
         await memory.SaveConversationAsync("assistant", "Plan du cours généré : " + planPath, ct);
         Console.WriteLine($"\nPlan enregistré : {planPath}");
-        if (!string.IsNullOrWhiteSpace(plan.Title))
-            Console.WriteLine($"\nÀ propos : {plan.Title}");
+        if (!string.IsNullOrWhiteSpace(plan.Title)) Console.WriteLine($"\nÀ propos : {plan.Title}");
         Console.WriteLine("\n" + plan.Content);
         Console.Write("\nValider ce plan et démarrer la génération ? (oui/non) > ");
         if (!IsYes(Console.ReadLine()))
@@ -92,24 +77,9 @@ internal static class Program
             return;
         }
 
-        var chapters = plan.Chapters.Count > 0
-            ? plan.Chapters
-                .Select(ch => new { ch.Number, ch.Title })
-                .OrderBy(ch => ch.Number)
-                .ToArray()
-            : Regex.Matches(plan.Content,
-                    @"(?im)^##\s+Chapitre\s+(\d+)\s*[—–:-]\s*(.+?)\s*$")
-                .Cast<Match>()
-                .Select(match => new
-                {
-                    Number = int.Parse(match.Groups[1].Value),
-                    Title = match.Groups[2].Value.Trim()
-                })
-                .OrderBy(chapter => chapter.Number)
-                .ToArray();
-
-        if (chapters.Length == 0)
-            throw new InvalidOperationException("Aucun chapitre détecté. Le plan doit utiliser les titres '## @1.1 Chapitre(...)' ou '## Chapitre N — Titre'.");
+        var chapters = plan.Chapters.OrderBy(ch => ch.Number).ToArray();
+        if (chapters.Length != plan.Chapter)
+            throw new InvalidOperationException("Le plan structuré ne contient pas le nombre de chapitres annoncé.");
 
         await File.WriteAllTextAsync(coursePath,
             $"# {subject}\n\n## Plan validé\n\n{plan.Content}\n\n---\n\n",
@@ -127,12 +97,14 @@ internal static class Program
                 if (segment > 30)
                     throw new InvalidOperationException($"Limite de 30 segments atteinte pour le chapitre {chapter.Number}.");
 
-                var context = await memory.BuildCompactContextAsync($"{subject} {chapter.Title}", 4000, 8, ct);
+                var memoryContext = await memory.BuildCompactContextAsync($"{subject} {chapter.Title}", 4000, 8, ct);
+                var chapterContext = BuildChapterContext(chapter);
+                var context = string.Join("\n\n", new[] { chapterContext, memoryContext }
+                    .Where(value => !string.IsNullOrWhiteSpace(value)));
+
                 var prompt = CoursePromptBuilder.BuildChapterPrompt(
                     subject, chapter.Number, chapter.Title, plan.Content, segment, accumulated.ToString(), context);
-
-                var result = await llm.GenerateAsync(prompt, ct);
-                var response = result.Response;
+                var response = (await llm.GenerateAsync(prompt, ct)).Response;
 
                 if (response.Chapter != chapter.Number || response.Segment != segment)
                     throw new InvalidOperationException(
@@ -140,24 +112,15 @@ internal static class Program
                 if (response.Status is not ("CHAPTER_CONTINUES" or "CHAPTER_COMPLETE"))
                     throw new InvalidOperationException($"Statut inattendu pour le chapitre : {response.Status}.");
 
-                if (accumulated.Length > 0)
-                    accumulated.AppendLine().AppendLine();
+                if (accumulated.Length > 0) accumulated.AppendLine().AppendLine();
                 accumulated.Append(response.Content);
-
                 var chapterMarkdown = $"# Chapitre {chapter.Number} — {chapter.Title}\n\n{accumulated}\n";
-                await File.WriteAllTextAsync(
-                    Path.Combine(courseDirectory, $"chapter-{chapter.Number:00}.md"),
-                    chapterMarkdown,
-                    new UTF8Encoding(false), ct);
-                var chapterHeading = segment == 1
-                    ? $"## Chapitre {chapter.Number} — {chapter.Title}\n\n"
-                    : string.Empty;
-                await File.AppendAllTextAsync(coursePath,
-                    chapterHeading + response.Content + "\n\n",
-                    new UTF8Encoding(false), ct);
+                await File.WriteAllTextAsync(Path.Combine(courseDirectory, $"chapter-{chapter.Number:00}.md"),
+                    chapterMarkdown, new UTF8Encoding(false), ct);
+                var heading = segment == 1 ? $"## Chapitre {chapter.Number} — {chapter.Title}\n\n" : string.Empty;
+                await File.AppendAllTextAsync(coursePath, heading + response.Content + "\n\n", new UTF8Encoding(false), ct);
                 await memory.SaveConversationAsync("assistant",
                     $"Chapitre {chapter.Number}, segment {segment} : {response.Status}", ct);
-
                 Console.WriteLine($"Segment {segment} sauvegardé — {response.Status}.");
                 complete = response.Status == "CHAPTER_COMPLETE";
                 segment++;
@@ -168,6 +131,25 @@ internal static class Program
         Console.WriteLine($"\nCours assemblé : {coursePath}");
     }
 
+    private static string BuildChapterContext(GeneratorCourse.Engine.Models.PlannedChapter chapter)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("OBJECTIFS DU CHAPITRE ACTIF :");
+        builder.AppendLine(string.IsNullOrWhiteSpace(chapter.Objectives) ? "Aucun objectif explicite extrait." : chapter.Objectives);
+        builder.AppendLine();
+        builder.AppendLine("SOUS-CHAPITRES ET OBJECTIFS À COUVRIR :");
+        if (chapter.SubChapters.Count == 0)
+            builder.AppendLine("Aucun sous-chapitre déclaré dans le plan.");
+        else
+            foreach (var sub in chapter.SubChapters)
+            {
+                builder.AppendLine($"- {sub.Code} — {sub.Title}");
+                if (!string.IsNullOrWhiteSpace(sub.Objectives))
+                    builder.AppendLine(sub.Objectives);
+            }
+        return builder.ToString().Trim();
+    }
+
     private static bool IsYes(string? value) =>
         value?.Trim().Equals("oui", StringComparison.OrdinalIgnoreCase) == true ||
         value?.Trim().Equals("o", StringComparison.OrdinalIgnoreCase) == true ||
@@ -176,8 +158,7 @@ internal static class Program
     private static string CreateSlug(string value)
     {
         var normalized = Regex.Replace(value.Trim().ToLowerInvariant(), @"[^a-z0-9]+", "-").Trim('-');
-        if (string.IsNullOrWhiteSpace(normalized))
-            normalized = "course";
+        if (string.IsNullOrWhiteSpace(normalized)) normalized = "course";
         return normalized.Length > 60 ? normalized[..60].Trim('-') : normalized;
     }
 }
