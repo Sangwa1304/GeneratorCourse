@@ -121,10 +121,8 @@ internal static class Program
                 if (segment > 30)
                     throw new InvalidOperationException($"Limite de 30 segments atteinte pour le chapitre {chapter.Number}.");
 
-                var chapterContext = await memory.BuildCompactContextAsync(
-                    $"{subject} — chapitre {chapter.Number} — {chapter.Title}", 2500, 5, ct);
                 var prompt = CoursePromptBuilder.BuildChapterPrompt(
-                    subject, chapter.Number, chapter.Title, plan.Content, segment, accumulated.ToString(), chapterContext);
+                    subject, chapter.Number, chapter.Title, plan.Content, segment, accumulated.ToString());
 
                 var result = await llm.GenerateAsync(prompt, ct);
                 var response = result.Response;
