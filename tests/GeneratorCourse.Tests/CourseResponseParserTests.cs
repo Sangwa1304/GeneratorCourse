@@ -68,6 +68,30 @@ public sealed class CourseResponseParserTests
     }
 
     [Fact]
+    public void FirstChapterSegmentDoesNotReceivePreviousChapterContent()
+    {
+        var prompt = CoursePromptBuilder.BuildChapterPrompt(
+            "Sujet", 2, "Chapitre suivant", "## Chapitre 1 — Précédent\nAncien contenu.\n## Chapitre 2 — Suivant",
+            1, string.Empty);
+
+        Assert.Contains("PLAN VALIDÉ À RESPECTER", prompt);
+        Assert.Contains("Sujet global : Sujet", prompt);
+        Assert.DoesNotContain("Ancien contenu.", prompt);
+        Assert.DoesNotContain("CONTEXTE DE SESSION", prompt);
+    }
+
+    [Fact]
+    public void ContinuationReceivesOnlyAccumulatedContentOfCurrentChapter()
+    {
+        var prompt = CoursePromptBuilder.BuildChapterPrompt(
+            "Sujet", 2, "Chapitre courant", "Plan validé",
+            2, "Contenu déjà rédigé du chapitre courant.");
+
+        Assert.Contains("Contenu déjà rédigé du chapitre courant.", prompt);
+        Assert.DoesNotContain("CONTEXTE DE SESSION", prompt);
+    }
+
+    [Fact]
     public void UnknownStatusIsRejected()
     {
         var response = """
