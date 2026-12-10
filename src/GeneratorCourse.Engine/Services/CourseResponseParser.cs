@@ -5,15 +5,15 @@ namespace GeneratorCourse.Engine.Services;
 
 public static partial class CourseResponseParser
 {
-    [GeneratedRegex(@"(?im)^[ \t]*(?<marker>@(?:0(?:\.\d+)+|1))\b[^\r\n:]*:[ \t]*(?<inline>[^\r\n]*)(?:\r?\n|$)")]
+    [GeneratedRegex(@"(?im)^[ \t]*(?:#{1,6}[ \t]+)?(?<marker>@(?:0(?:\.\d+)+|1(?!\.)))\b[^\r\n:]*:[ \t]*(?<inline>[^\r\n]*)(?:\r?\n|$)")]
     private static partial Regex TopMarkerRegex();
 
-    [GeneratedRegex(@"(?im)^[ \t]*@0(?:\.\d+)+\b")]
+    [GeneratedRegex(@"(?im)^[ \t]*(?:#{1,6}[ \t]+)?@0(?:\.\d+)+\b")]
     private static partial Regex AnyAtZeroMarkerRegex();
 
     // Le navigateur renvoie du texte brut : les marqueurs @1.N et @1.N.M
     // sont les seules informations structurelles nécessaires.
-    [GeneratedRegex(@"^[ \t]*@1\.(?<chapter>\d+)(?:\.(?<sub>\d+))?[ \t]+(?<title>.+?)[ \t]*:?[ \t]*$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^[ \t]*(?:#{1,6}[ \t]+)?@1\.(?<chapter>\d+)(?:\.(?<sub>\d+))?[ \t]+(?<title>.+?)[ \t]*:?[ \t]*$", RegexOptions.IgnoreCase)]
     private static partial Regex PlanEntryRegex();
 
     public static CourseGenerationResponse Parse(string response)

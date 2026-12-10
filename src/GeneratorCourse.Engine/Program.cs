@@ -97,13 +97,10 @@ internal static class Program
                 if (segment > 30)
                     throw new InvalidOperationException($"Limite de 30 segments atteinte pour le chapitre {chapter.Number}.");
 
-                var memoryContext = await memory.BuildCompactContextAsync($"{subject} {chapter.Title}", 4000, 8, ct);
-                var chapterContext = BuildChapterContext(chapter);
-                var context = string.Join("\n\n", new[] { chapterContext, memoryContext }
-                    .Where(value => !string.IsNullOrWhiteSpace(value)));
+                var chapterProgress = BuildChapterProgress(chapter, accumulated.ToString());
 
                 var prompt = CoursePromptBuilder.BuildChapterPrompt(
-                    subject, chapter.Number, chapter.Title, plan.Content, segment, accumulated.ToString(), context);
+                    subject, chapter.Number, chapter.Title, chapterProgress, segment);
                 var response = (await llm.GenerateAsync(prompt, ct)).Response;
 
                 if (response.Chapter != chapter.Number || response.Segment != segment)
@@ -131,23 +128,37 @@ internal static class Program
         Console.WriteLine($"\nCours assemblé : {coursePath}");
     }
 
-    private static string BuildChapterContext(GeneratorCourse.Engine.Models.PlannedChapter chapter)
+    private static string BuildChapterProgress(
+        GeneratorCourse.Engine.Models.PlannedChapter chapter,
+        string accumulatedContent)
     {
         var builder = new StringBuilder();
-        builder.AppendLine("OBJECTIFS DU CHAPITRE ACTIF :");
-        builder.AppendLine(string.IsNullOrWhiteSpace(chapter.Objectives) ? "Aucun objectif explicite extrait." : chapter.Objectives);
+        builder.AppendLine($"CHAPITRE {chapter.Number} : {chapter.Title}");
+        builder.AppendLine("OBJECTIF DU CHAPITRE :");
+        builder.AppendLine(LimitText(chapter.Objectives, 700));
         builder.AppendLine();
-        builder.AppendLine("SOUS-CHAPITRES ET OBJECTIFS À COUVRIR :");
+        builder.AppendLine("SOUS-CHAPITRES, OBJECTIFS ET ÉTAT D'AVANCEMENT :");
         if (chapter.SubChapters.Count == 0)
             builder.AppendLine("Aucun sous-chapitre déclaré dans le plan.");
         else
             foreach (var sub in chapter.SubChapters)
             {
-                builder.AppendLine($"- {sub.Code} — {sub.Title}");
-                if (!string.IsNullOrWhiteSpace(sub.Objectives))
-                    builder.AppendLine(sub.Objectives);
+                var completed = accumulatedContent.Contains(sub.Code, StringComparison.OrdinalIgnoreCase)
+                    || accumulatedContent.Contains(sub.Title, StringComparison.OrdinalIgnoreCase);
+                var status = completed ? "TERMINÉ" : "À TRAITER";
+                builder.AppendLine($"- [{status}] {sub.Code} — {sub.Title}");
+                builder.AppendLine($"  Objectif : {LimitText(sub.Objectives, 500)}");
             }
         return builder.ToString().Trim();
+    }
+
+    private static string LimitText(string? value, int maxCharacters)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return "Aucun objectif explicite extrait.";
+
+        var text = value.Trim();
+        return text.Length <= maxCharacters ? text : text[..maxCharacters].TrimEnd() + "…";
     }
 
     private static bool IsYes(string? value) =>

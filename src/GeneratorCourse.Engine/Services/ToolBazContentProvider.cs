@@ -19,6 +19,7 @@ public sealed class ToolBazContentProvider(
     private readonly SemaphoreSlim _requestGate = new(1, 1);
     private IPlaywright? _playwright;
     private IBrowser? _browser;
+    private IBrowserContext? _context;
     private IPage? _page;
     private bool _disposed;
 
@@ -165,7 +166,10 @@ public sealed class ToolBazContentProvider(
                 Headless = headless
             });
 
-            _page = await _browser.NewPageAsync();
+            // Chaque BrowserContext Playwright est isolé : aucune session, cookie,
+            // cache ou stockage local du profil Edge utilisateur n'est réutilisé.
+            _context = await _browser.NewContextAsync();
+            _page = await _context.NewPageAsync();
             _page.SetDefaultTimeout(30_000);
             await _page.GotoAsync(url, new PageGotoOptions
             {
@@ -196,6 +200,13 @@ public sealed class ToolBazContentProvider(
 
     private async Task DisposeBrowserResourcesAsync()
     {
+        if (_context is not null)
+        {
+            try { await _context.CloseAsync(); }
+            catch { /* Best-effort cleanup during browser recovery. */ }
+            _context = null;
+        }
+
         if (_browser is not null)
         {
             try { await _browser.CloseAsync(); }

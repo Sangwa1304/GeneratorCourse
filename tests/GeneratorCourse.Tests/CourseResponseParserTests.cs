@@ -75,6 +75,35 @@ public sealed class CourseResponseParserTests
     }
 
     [Fact]
+    public void PlanWithMarkdownHeadingsParsesChapterAndSubChapterMarkers()
+    {
+        var response = """
+            ## @0.1 Status :
+            PLAN_READY
+
+            ## @0.2 Chapters :
+            1
+
+            ## @0.3 A propos :
+            But du cours.
+
+            # @1 PLAN DU COURS :
+            ## @1.1 Introduction
+            Objectif du chapitre.
+
+            ### @1.1.1 Fondamentaux
+            Objectif du sous-chapitre.
+            """;
+
+        var parsed = CourseResponseParser.Parse(response);
+
+        Assert.Single(parsed.Chapters);
+        Assert.Equal("Introduction", parsed.Chapters[0].Title);
+        Assert.Single(parsed.Chapters[0].SubChapters);
+        Assert.Equal("Fondamentaux", parsed.Chapters[0].SubChapters[0].Title);
+    }
+
+    [Fact]
     public void PlanWithMismatchedChapterCountIsRejected()
     {
         var response = """

@@ -2,6 +2,8 @@ namespace GeneratorCourse.Engine.Services;
 
 public static class CoursePromptBuilder
 {
+    private const int MaxChapterPromptCharacters = 7_100;
+
     public static string BuildPlanPrompt(string subject)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
@@ -48,26 +50,16 @@ public static class CoursePromptBuilder
         string subject,
         int chapterNumber,
         string chapterTitle,
-        string validatedPlan,
-        int segmentNumber,
-        string currentChapterAccumulatedContent,
-        string context)
+        string chapterProgress,
+        int segmentNumber)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chapterNumber);
         ArgumentException.ThrowIfNullOrWhiteSpace(chapterTitle);
-        ArgumentException.ThrowIfNullOrWhiteSpace(validatedPlan);
+        ArgumentException.ThrowIfNullOrWhiteSpace(chapterProgress);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(segmentNumber);
 
-        var accumulated = string.IsNullOrWhiteSpace(currentChapterAccumulatedContent)
-            ? "Aucun contenu déjà rédigé pour ce chapitre (premier segment)."
-            : currentChapterAccumulatedContent.Trim();
-
-        var sessionContext = string.IsNullOrWhiteSpace(context)
-            ? "Aucun contexte complémentaire."
-            : context.Trim();
-
-        return $$"""
+        var prompt = $$"""
             RÔLE
             Tu es un auteur pédagogique expert. Tu rédiges le contenu complet, approfondi
             et directement exploitable en Markdown d'un chapitre de cours en français.
@@ -93,26 +85,26 @@ public static class CoursePromptBuilder
             {{chapterTitle.Trim()}}
 
             ## @0.5 Content :
-            <contenu Markdown du segment>
+            <contenu Markdown du segment, ecris le proprement et bien mise en forme parce que cela sera utiliser dans un format pdf>
 
             RÈGLES DE RÉDACTION
             - Utilise "CHAPTER_CONTINUES" s'il reste des sous-chapitres ou des explications à développer pour ce chapitre.
             - Utilise "CHAPTER_COMPLETE" uniquement lorsque l'intégralité du chapitre {{chapterNumber}} et de ses sous-chapitres est terminée.
-            - Ne répète pas ce qui figure déjà dans le contenu accumulé du chapitre courant ; poursuis la rédaction de manière fluide.
             - Ne mets aucun marqueur "@0" à l'intérieur de "@0.5 Content :".
             - Développe des explications claires, structurées, avec des exemples concrets et précis.
+            - Couvre chaque sous-chapitre et chacun de ses objectifs avant de retourner CHAPTER_COMPLETE.
+            - Les éléments marqués TERMINÉ sont déjà couverts : ne les rédige pas à nouveau.
+            - Les éléments marqués À TRAITER doivent être développés dans ce segment ou un segment suivant.
 
             SUJET GLOBAL :
             <<<{{subject.Trim()}}>>>
 
-            CONTEXTE ET MÉMOIRE DU COURS :
-            <<<{{sessionContext}}>>>
-
-            PLAN VALIDÉ À RESPECTER :
-            <<<{{validatedPlan.Trim()}}>>>
-
-            CONTENU DÉJÀ RÉDIGÉ DU CHAPITRE COURANT (SEGMENT PRÉCÉDENT) :
-            <<<{{accumulated}}>>>
+            PLAN ET ÉTAT D'AVANCEMENT DU CHAPITRE ACTIF :
+            <<<{{chapterProgress.Trim()}}>>>
             """;
+
+        return prompt.Length <= MaxChapterPromptCharacters
+            ? prompt
+            : prompt[..MaxChapterPromptCharacters];
     }
 }
