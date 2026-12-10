@@ -65,7 +65,7 @@ internal static class Program
     private static async Task GenerateCourseAsync(string subject, string teachingLevel, string targetAudience,
         string coursesRoot, ContentProviderManager llm, CourseMemoryStore memory, CancellationToken ct)
     {
-        var courseDirectory = Path.Combine(coursesRoot, CreateSlug(subject));
+        var courseDirectory = Path.Combine(coursesRoot, CreateSlug(subject + "-" + teachingLevel));
         Directory.CreateDirectory(courseDirectory);
         var planPath = Path.Combine(courseDirectory, "plan.md");
         var coursePath = Path.Combine(courseDirectory, "course.md");
