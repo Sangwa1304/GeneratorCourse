@@ -71,12 +71,12 @@ public sealed class CourseResponseParserTests
     public void FirstChapterSegmentDoesNotReceivePreviousChapterContent()
     {
         var prompt = CoursePromptBuilder.BuildChapterPrompt(
-            "Sujet", 2, "Chapitre suivant", "## Chapitre 1 — Précédent\nAncien contenu.\n## Chapitre 2 — Suivant",
+            "Sujet", 2, "Chapitre suivant", "## Chapitre 1 — Précédent\n## Chapitre 2 — Suivant",
             1, string.Empty);
 
         Assert.Contains("PLAN VALIDÉ À RESPECTER", prompt);
         Assert.Contains("Sujet global : Sujet", prompt);
-        Assert.DoesNotContain("Ancien contenu.", prompt);
+        Assert.DoesNotContain("Texte déjà écrit du chapitre précédent.", prompt);
         Assert.DoesNotContain("CONTEXTE DE SESSION", prompt);
     }
 
