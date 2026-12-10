@@ -9,8 +9,10 @@ public sealed class ContentProviderManager : IContentProvider, IAsyncDisposable
 {
     private readonly HttpClient _http;
     private readonly IConfiguration _config;
+    private readonly SemaphoreSlim _gate = new(1, 1);
     private IReadOnlyList<IContentProvider> _providers;
-    private readonly HashSet<IContentProvider> _ownedProviders = [];
+    private List<IContentProvider> _ownedProviders;
+    private bool _disposed;
 
     public string Name => _providers.Count switch
     {
@@ -23,37 +25,70 @@ public sealed class ContentProviderManager : IContentProvider, IAsyncDisposable
     {
         _http = http;
         _config = config;
-        _providers = BuildConfiguredProviders();
-        foreach (var provider in _providers)
-            _ownedProviders.Add(provider);
+        var built = BuildConfiguredProviders();
+        _providers = built;
+        _ownedProviders = [.. built];
     }
 
     /// <summary>Selects one provider for this process lifetime using a session-only API key.</summary>
-    public void SetSessionApiKey(string providerName, string apiKey)
+    public async Task SetSessionApiKeyAsync(string providerName, string apiKey, CancellationToken cancellationToken = default)
     {
+        ThrowIfDisposed();
         if (string.IsNullOrWhiteSpace(apiKey))
             throw new ArgumentException("La clé API ne peut pas être vide.", nameof(apiKey));
 
-        var provider = CreateProvider(providerName, apiKey);
-        _ownedProviders.Add(provider);
-        _providers = [provider];
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            ThrowIfDisposed();
+            var provider = CreateProvider(providerName, apiKey);
+            var previousOwned = _ownedProviders;
+            _ownedProviders = [provider];
+            _providers = [provider];
+            await DisposeProvidersAsync(previousOwned);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
+
+    public void SetSessionApiKey(string providerName, string apiKey) =>
+        SetSessionApiKeyAsync(providerName, apiKey).GetAwaiter().GetResult();
 
     /// <summary>Reloads provider settings and restores the configured provider list.</summary>
-    public string ReloadConfiguredProviders()
+    public async Task<string> ReloadConfiguredProvidersAsync(CancellationToken cancellationToken = default)
     {
-        if (_config is IConfigurationRoot configurationRoot)
-            configurationRoot.Reload();
+        ThrowIfDisposed();
 
-        _providers = BuildConfiguredProviders();
-        foreach (var provider in _providers)
-            _ownedProviders.Add(provider);
-        return Name;
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            ThrowIfDisposed();
+            if (_config is IConfigurationRoot configurationRoot)
+                configurationRoot.Reload();
+
+            var built = BuildConfiguredProviders();
+            var previousOwned = _ownedProviders;
+            _ownedProviders = [.. built];
+            _providers = built;
+            await DisposeProvidersAsync(previousOwned);
+            return Name;
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
+
+    public string ReloadConfiguredProviders() =>
+        ReloadConfiguredProvidersAsync().GetAwaiter().GetResult();
 
     /// <summary>Preloads long-lived browser providers before the interactive command loop.</summary>
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
+        ThrowIfDisposed();
+
         foreach (var provider in _providers.OfType<ToolBazContentProvider>())
         {
             try
@@ -75,10 +110,25 @@ public sealed class ContentProviderManager : IContentProvider, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var provider in _ownedProviders.OfType<IAsyncDisposable>())
-            await provider.DisposeAsync();
+        if (_disposed)
+            return;
 
-        _ownedProviders.Clear();
+        await _gate.WaitAsync();
+        try
+        {
+            if (_disposed)
+                return;
+
+            _disposed = true;
+            await DisposeProvidersAsync(_ownedProviders);
+            _ownedProviders.Clear();
+            _providers = [];
+        }
+        finally
+        {
+            _gate.Release();
+            _gate.Dispose();
+        }
     }
 
     private IReadOnlyList<IContentProvider> BuildConfiguredProviders()
@@ -88,7 +138,7 @@ public sealed class ContentProviderManager : IContentProvider, IAsyncDisposable
         var openAiKey = _config["Llm:OpenAI:ApiKey"]
             ?? Environment.GetEnvironmentVariable("OPENAI_API_KEY");
         var freeAiKey = _config["Llm:FreeAI:ApiKey"]
-            ?? Environment.GetEnvironmentVariable("FREE_AI_API_KEY");
+            ?? Environment.GetEnvironmentVariable("FREE_AI_KEY");
         var toolBazEnabled = !bool.TryParse(_config["Llm:ToolBaz:Enabled"], out var toolBazIsEnabled)
             || toolBazIsEnabled;
 
@@ -118,12 +168,16 @@ public sealed class ContentProviderManager : IContentProvider, IAsyncDisposable
             ["FreeAI"] = freeAi,
             ["ToolBaz"] = toolBaz
         };
+
         var ordered = providers.TryGetValue(primary, out var selected)
             ? new IContentProvider?[] { selected, gemini, openAi, freeAi, toolBaz }
             : new IContentProvider?[] { gemini, openAi, freeAi, toolBaz };
 
-        return ordered.Where(provider => provider is not null)
-            .Cast<IContentProvider>().Distinct().ToArray();
+        return ordered
+            .Where(provider => provider is not null)
+            .Cast<IContentProvider>()
+            .Distinct()
+            .ToArray();
     }
 
     private IContentProvider CreateProvider(string providerName, string apiKey)
@@ -165,8 +219,8 @@ public sealed class ContentProviderManager : IContentProvider, IAsyncDisposable
             var timeout = int.TryParse(_config["Llm:ToolBaz:GenerationTimeoutSeconds"], out var configuredTimeout)
                 ? Math.Clamp(configuredTimeout, 10, 600)
                 : 120;
-            var headless = false;/*!bool.TryParse(_config["Llm:ToolBaz:Headless"], out var configuredHeadless)
-                || configuredHeadless;*/
+            var headless = bool.TryParse(_config["Llm:ToolBaz:Headless"], out var configuredHeadless)
+                && configuredHeadless;
 
             return new ToolBazContentProvider(
                 _config["Llm:ToolBaz:Url"] ?? "https://toolbaz.com/writer/ai-writing-assistant",
@@ -182,16 +236,19 @@ public sealed class ContentProviderManager : IContentProvider, IAsyncDisposable
         string command,
         CancellationToken cancellationToken)
     {
-        if (_providers.Count == 0)
+        ThrowIfDisposed();
+
+        var snapshot = _providers;
+        if (snapshot.Count == 0)
             throw new InvalidOperationException(
                 "Aucun fournisseur IA n'est configuré. Configure une clé API ou active ToolBaz.");
 
-        var failures = new List<string>();
+        var failures = new List<string>(snapshot.Count);
 
-        foreach (var provider in _providers)
+        foreach (var provider in snapshot)
         {
             try
-            { // Point d'arrêt : fournisseur sélectionné avant l'appel.
+            {
                 return await provider.GenerateAsync(command, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -208,4 +265,21 @@ public sealed class ContentProviderManager : IContentProvider, IAsyncDisposable
         throw new InvalidOperationException(
             "Tous les fournisseurs IA configurés ont échoué : " + string.Join(" | ", failures));
     }
+
+    private static async Task DisposeProvidersAsync(IEnumerable<IContentProvider> providers)
+    {
+        foreach (var provider in providers.OfType<IAsyncDisposable>())
+        {
+            try
+            {
+                await provider.DisposeAsync();
+            }
+            catch
+            {
+                // Best-effort cleanup when replacing providers.
+            }
+        }
+    }
+
+    private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
 }

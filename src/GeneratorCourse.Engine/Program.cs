@@ -72,8 +72,7 @@ internal static class Program
         var planPath = Path.Combine(courseDirectory, "plan.md");
         var coursePath = Path.Combine(courseDirectory, "course.md");
 
-        var context = await memory.BuildCompactContextAsync(subject, 4000, 8, ct);
-        var planPrompt = CoursePromptBuilder.BuildPlanPrompt(subject, context);
+        var planPrompt = CoursePromptBuilder.BuildPlanPrompt(subject);
         var planResult = await llm.GenerateAsync(planPrompt, ct);
         var plan = planResult.Response;
         if (plan.Status != "PLAN_READY")
@@ -83,6 +82,8 @@ internal static class Program
         await memory.SaveConversationAsync("user", subject, ct);
         await memory.SaveConversationAsync("assistant", "Plan du cours généré : " + planPath, ct);
         Console.WriteLine($"\nPlan enregistré : {planPath}");
+        if (!string.IsNullOrWhiteSpace(plan.Title))
+            Console.WriteLine($"\nÀ propos : {plan.Title}");
         Console.WriteLine("\n" + plan.Content);
         Console.Write("\nValider ce plan et démarrer la génération ? (oui/non) > ");
         if (!IsYes(Console.ReadLine()))
@@ -91,19 +92,24 @@ internal static class Program
             return;
         }
 
-        var chapters = Regex.Matches(plan.Content,
-                @"(?im)^##\s+Chapitre\s+(\d+)\s*[—–:-]\s*(.+?)\s*$")
-            .Cast<Match>()
-            .Select(match => new
-            {
-                Number = int.Parse(match.Groups[1].Value),
-                Title = match.Groups[2].Value.Trim()
-            })
-            .OrderBy(chapter => chapter.Number)
-            .ToArray();
+        var chapters = plan.Chapters.Count > 0
+            ? plan.Chapters
+                .Select(ch => new { ch.Number, ch.Title })
+                .OrderBy(ch => ch.Number)
+                .ToArray()
+            : Regex.Matches(plan.Content,
+                    @"(?im)^##\s+Chapitre\s+(\d+)\s*[—–:-]\s*(.+?)\s*$")
+                .Cast<Match>()
+                .Select(match => new
+                {
+                    Number = int.Parse(match.Groups[1].Value),
+                    Title = match.Groups[2].Value.Trim()
+                })
+                .OrderBy(chapter => chapter.Number)
+                .ToArray();
 
         if (chapters.Length == 0)
-            throw new InvalidOperationException("Aucun chapitre détecté. Le plan doit utiliser les titres '## Chapitre N — Titre'.");
+            throw new InvalidOperationException("Aucun chapitre détecté. Le plan doit utiliser les titres '## @1.1 Chapitre(...)' ou '## Chapitre N — Titre'.");
 
         await File.WriteAllTextAsync(coursePath,
             $"# {subject}\n\n## Plan validé\n\n{plan.Content}\n\n---\n\n",
@@ -121,8 +127,9 @@ internal static class Program
                 if (segment > 30)
                     throw new InvalidOperationException($"Limite de 30 segments atteinte pour le chapitre {chapter.Number}.");
 
+                var context = await memory.BuildCompactContextAsync($"{subject} {chapter.Title}", 4000, 8, ct);
                 var prompt = CoursePromptBuilder.BuildChapterPrompt(
-                    subject, chapter.Number, chapter.Title, plan.Content, segment, accumulated.ToString());
+                    subject, chapter.Number, chapter.Title, plan.Content, segment, accumulated.ToString(), context);
 
                 var result = await llm.GenerateAsync(prompt, ct);
                 var response = result.Response;

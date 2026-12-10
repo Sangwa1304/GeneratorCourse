@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using GeneratorCourse.Engine.Models;
 using Microsoft.Playwright;
 
@@ -12,6 +13,9 @@ public sealed class ToolBazContentProvider(
     bool headless,
     int generationTimeoutSeconds) : IContentProvider, IAsyncDisposable
 {
+    private const int RequiredStableReads = 3;
+    private const int PollIntervalMilliseconds = 700;
+
     private readonly SemaphoreSlim _requestGate = new(1, 1);
     private IPlaywright? _playwright;
     private IBrowser? _browser;
@@ -63,46 +67,53 @@ public sealed class ToolBazContentProvider(
                 {command}
                 """;
 
-            // Clear the previous answer before submitting the next prompt on the persistent page.
             await input.FillAsync(prompt);
             await output.EvaluateAsync("(element) => { element.textContent = ''; }");
             await generateButton.ClickAsync();
 
-            var deadline = DateTime.UtcNow.AddSeconds(generationTimeoutSeconds);
+            var stopwatch = Stopwatch.StartNew();
+            var timeout = TimeSpan.FromSeconds(generationTimeoutSeconds);
             string response = string.Empty;
             string previousResponse = string.Empty;
             var stableReadCount = 0;
 
-            while (DateTime.UtcNow < deadline)
+            while (stopwatch.Elapsed < timeout)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var currentResponse = (await output.InnerTextAsync()).Trim();
 
-                if (!string.IsNullOrWhiteSpace(currentResponse) &&
-                    string.Equals(currentResponse, previousResponse, StringComparison.Ordinal))
+                if (!string.IsNullOrWhiteSpace(currentResponse))
                 {
-                    stableReadCount++;
-                    if (stableReadCount >= 3)
+                    if (string.Equals(currentResponse, previousResponse, StringComparison.Ordinal))
                     {
-                        response = currentResponse;
-                        break;
+                        stableReadCount++;
+                        if (stableReadCount >= RequiredStableReads)
+                        {
+                            response = currentResponse;
+                            break;
+                        }
+                    }
+                    else
+                    {
+                        previousResponse = currentResponse;
+                        stableReadCount = 1;
                     }
                 }
                 else
                 {
-                    previousResponse = currentResponse;
+                    previousResponse = string.Empty;
                     stableReadCount = 0;
                 }
 
-                await page.WaitForTimeoutAsync(700);
+                await page.WaitForTimeoutAsync(PollIntervalMilliseconds);
             }
 
             if (string.IsNullOrWhiteSpace(response))
                 throw new TimeoutException(
                     "ToolBaz n’a retourné aucune réponse. Un CAPTCHA peut nécessiter une validation manuelle dans Edge.");
 
-            var plan = NormalizeResponse(response);
-            return new ContentGenerationResult(plan, Name, "ToolBaz", null);
+            var parsed = NormalizeResponse(response);
+            return new ContentGenerationResult(parsed, Name, "ToolBaz", null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -126,9 +137,12 @@ public sealed class ToolBazContentProvider(
         }
     }
 
+    private bool IsPageHealthy() =>
+        _browser is { IsConnected: true } && _page is { IsClosed: false };
+
     private async Task EnsurePageReadyAsync(CancellationToken cancellationToken)
     {
-        if (_page is { IsClosed: false })
+        if (IsPageHealthy())
             return;
 
         await InitializeBrowserCoreAsync(cancellationToken);
@@ -136,7 +150,7 @@ public sealed class ToolBazContentProvider(
 
     private async Task InitializeBrowserCoreAsync(CancellationToken cancellationToken)
     {
-        if (_page is { IsClosed: false })
+        if (IsPageHealthy())
             return;
 
         await DisposeBrowserResourcesAsync();
@@ -196,6 +210,9 @@ public sealed class ToolBazContentProvider(
 
     public async ValueTask DisposeAsync()
     {
+        if (_disposed)
+            return;
+
         await _requestGate.WaitAsync();
         try
         {

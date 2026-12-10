@@ -9,6 +9,10 @@ namespace GeneratorCourse.Engine.Services;
 /// </summary>
 public sealed class CourseMemoryStore : IAsyncDisposable
 {
+    private const int MaxStoredEntries = 500;
+    private const int MaxStoredContentLength = 8000;
+    private const int MaxRecentEntryLength = 1000;
+
     private readonly string _databasePath;
     private readonly string _connectionString;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -38,6 +42,8 @@ public sealed class CourseMemoryStore : IAsyncDisposable
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            ThrowIfDisposed();
+
             await using var connection = await OpenAsync(cancellationToken);
             await using var command = connection.CreateCommand();
             command.CommandText = """
@@ -71,15 +77,21 @@ public sealed class CourseMemoryStore : IAsyncDisposable
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            ThrowIfDisposed();
+
             await using var connection = await OpenAsync(cancellationToken);
             await using var command = connection.CreateCommand();
             command.CommandText = """
                 INSERT INTO ConversationEntries(Role, Content) VALUES ($role, $content);
                 DELETE FROM ConversationEntries
-                WHERE Id NOT IN (SELECT Id FROM ConversationEntries ORDER BY Id DESC LIMIT 500);
+                WHERE Id <= COALESCE(
+                    (SELECT Id FROM ConversationEntries ORDER BY Id DESC LIMIT 1 OFFSET $keepMinusOne),
+                    0
+                );
                 """;
             command.Parameters.AddWithValue("$role", role.Trim());
-            command.Parameters.AddWithValue("$content", Limit(content ?? string.Empty, 8000));
+            command.Parameters.AddWithValue("$content", Limit(content ?? string.Empty, MaxStoredContentLength));
+            command.Parameters.AddWithValue("$keepMinusOne", MaxStoredEntries - 1);
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
         finally
@@ -99,6 +111,8 @@ public sealed class CourseMemoryStore : IAsyncDisposable
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            ThrowIfDisposed();
+
             await using var connection = await OpenAsync(cancellationToken);
             var builder = new StringBuilder();
             var recentIds = new HashSet<long>();
@@ -119,11 +133,11 @@ public sealed class CourseMemoryStore : IAsyncDisposable
                 {
                     var id = reader.GetInt64(0);
                     recentIds.Add(id);
-                    entries.Add((id, reader.GetString(1), Limit(reader.GetString(2), 1000), reader.GetString(3)));
+                    entries.Add((id, reader.GetString(1), Limit(reader.GetString(2), MaxRecentEntryLength), reader.GetString(3)));
                 }
 
                 entries.Reverse();
-                var turns = new List<string>();
+                var turns = new List<string>(entries.Count);
 
                 for (var i = 0; i < entries.Count; i++)
                 {
@@ -161,8 +175,6 @@ public sealed class CourseMemoryStore : IAsyncDisposable
                 }
             }
 
-
-
             var terms = ExtractSearchTerms(query);
             if (terms.Length > 0)
             {
@@ -171,7 +183,7 @@ public sealed class CourseMemoryStore : IAsyncDisposable
                 relevant.CommandText = $"""
                     SELECT Id, Role, Content FROM ConversationEntries
                     WHERE ({predicates})
-                    ORDER BY Id DESC LIMIT 6;
+                    ORDER BY Id DESC LIMIT 8;
                     """;
                 for (var i = 0; i < terms.Length; i++)
                 {
@@ -179,7 +191,7 @@ public sealed class CourseMemoryStore : IAsyncDisposable
                 }
 
                 await using var reader = await relevant.ExecuteReaderAsync(cancellationToken);
-                var matches = new List<string>();
+                var matches = new List<string>(2);
                 while (await reader.ReadAsync(cancellationToken))
                 {
                     var id = reader.GetInt64(0);
@@ -198,13 +210,11 @@ public sealed class CourseMemoryStore : IAsyncDisposable
                 }
             }
 
-
-
             var context = builder.ToString().Trim();
-            if (context.Length <= maxCharacters)
+            var safeMax = Math.Max(0, maxCharacters);
+            if (context.Length <= safeMax)
                 return context;
 
-            var safeMax = Math.Max(0, maxCharacters);
             return safeMax <= 1 ? context[..safeMax] : context[..(safeMax - 1)] + "…";
         }
         finally
@@ -218,9 +228,19 @@ public sealed class CourseMemoryStore : IAsyncDisposable
         if (_disposed)
             return;
 
-        _disposed = true;
-        _gate.Dispose();
-        await Task.CompletedTask;
+        await _gate.WaitAsync();
+        try
+        {
+            if (_disposed)
+                return;
+
+            _disposed = true;
+        }
+        finally
+        {
+            _gate.Release();
+            _gate.Dispose();
+        }
     }
 
     private async Task<SqliteConnection> OpenAsync(CancellationToken cancellationToken)

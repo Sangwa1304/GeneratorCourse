@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -17,13 +16,7 @@ public sealed class OpenAiCompatibleContentProvider(
     HttpClient http,
     string chatPath = "/chat/completions") : IContentProvider
 {
-    public string Name { get; } = name;
-
-    public async Task<ContentGenerationResult> GenerateAsync(
-        string command,
-        CancellationToken cancellationToken)
-    {
-        var systemPrompt = $$"""
+    private const string SystemPrompt = """
         Tu es le moteur de génération de cours GeneratorCourse.
         Le message utilisateur contient le contrat complet de la tâche en cours.
         Respecte exclusivement ce contrat et retourne exactement un document Markdown brut.
@@ -35,6 +28,12 @@ public sealed class OpenAiCompatibleContentProvider(
         Réponds en français.
         """;
 
+    public string Name { get; } = name;
+
+    public async Task<ContentGenerationResult> GenerateAsync(
+        string command,
+        CancellationToken cancellationToken)
+    {
         var payload = new
         {
             model,
@@ -42,27 +41,25 @@ public sealed class OpenAiCompatibleContentProvider(
             max_tokens = 8192,
             messages = new object[]
             {
-                new { role = "system", content = systemPrompt },
+                new { role = "system", content = SystemPrompt },
                 new { role = "user", content = command }
             }
         };
 
-        var endpoint = new Uri(
-            $"{baseUrl.TrimEnd('/')}/{chatPath.TrimStart('/')}");
+        var endpoint = new Uri($"{baseUrl.TrimEnd('/')}/{chatPath.TrimStart('/')}");
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        if (!string.IsNullOrWhiteSpace(apiKey))
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Content = new StringContent(
             JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
-// Point d'arrêt : endpoint, modèle et payload prêts, avant HTTP.
 
         string body;
         try
         {
             using var response = await http.SendAsync(request, cancellationToken);
             body = await response.Content.ReadAsStringAsync(cancellationToken);
-            if (Debugger.IsAttached)
-                Debugger.Break(); // Point d'arrêt : statut HTTP et corps reçus.
             if (!response.IsSuccessStatusCode)
             {
                 var detail = $"HTTP {(int)response.StatusCode}: {Limit(body)}";
@@ -88,19 +85,22 @@ public sealed class OpenAiCompatibleContentProvider(
         {
             using var document = JsonDocument.Parse(body);
             var root = document.RootElement;
-            var content = root.GetProperty("choices")[0]
-                .GetProperty("message").GetProperty("content").GetString();
+            var choices = root.GetProperty("choices");
+            if (choices.GetArrayLength() == 0)
+                throw new InvalidOperationException("Le champ 'choices' est vide.");
+
+            var content = choices[0]
+                .GetProperty("message")
+                .GetProperty("content")
+                .GetString();
 
             if (string.IsNullOrWhiteSpace(content))
                 throw new InvalidOperationException("Le fournisseur a retourné un contenu vide.");
 
-            var plan = CourseResponseParser.Parse(content);
-
-            if (Debugger.IsAttached)
-                Debugger.Break(); // Point d'arrêt : réponse de génération analysée avant retour.
+            var parsed = CourseResponseParser.Parse(content);
 
             TokenUsage? usage = null;
-            if (root.TryGetProperty("usage", out var usageElement))
+            if (root.TryGetProperty("usage", out var usageElement) && usageElement.ValueKind == JsonValueKind.Object)
             {
                 var prompt = ReadInt(usageElement, "prompt_tokens");
                 var completion = ReadInt(usageElement, "completion_tokens");
@@ -108,7 +108,11 @@ public sealed class OpenAiCompatibleContentProvider(
                 usage = new TokenUsage(prompt, completion, total);
             }
 
-            return new ContentGenerationResult(plan, Name, model, usage);
+            return new ContentGenerationResult(parsed, Name, model, usage);
+        }
+        catch (ContentProviderException)
+        {
+            throw;
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
         {

@@ -8,7 +8,6 @@ public interface IContentProvider
     Task<ContentGenerationResult> GenerateAsync(
         string command,
         CancellationToken cancellationToken);
-
 }
 
 public sealed record TokenUsage(int PromptTokens, int CompletionTokens, int TotalTokens);
