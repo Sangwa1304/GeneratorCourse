@@ -137,8 +137,10 @@ public static partial class CourseResponseParser
                 nextChapterIndex++;
             }
 
-            var chapterObjectives = ReadObjectives(lines, chapterEntry.LineIndex + 1,
-                nextChapterIndex < entries.Count ? entries[nextChapterIndex].LineIndex : lines.Length);
+            var chapterObjectivesEnd = index + 1 < nextChapterIndex
+                ? entries[index + 1].LineIndex
+                : nextChapterIndex < entries.Count ? entries[nextChapterIndex].LineIndex : lines.Length;
+            var chapterObjectives = ReadObjectives(lines, chapterEntry.LineIndex + 1, chapterObjectivesEnd);
             var subChapters = new List<PlannedSubChapter>();
             var expectedSubNumber = 1;
             for (var subIndex = index + 1; subIndex < nextChapterIndex; subIndex++)
